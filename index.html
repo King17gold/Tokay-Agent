@@ -1239,6 +1239,8 @@ function signatureFromSignedBytes(bytes){
 function friendlyTxError(e){
   const raw=String((e&&(e.message||e.error||e.code))||e||"");
   const low=raw.toLowerCase();
+  if((e&&e.sessionExpired)||/no tokens found in storage|session (has )?expired|sign-in session has ended|no privy session|not authenticated|unauthorized/i.test(raw))
+    return "Session expired, sign in again. Nothing was sent.";
   if(/user rejected|rejected the request|request rejected|user denied|denied|cancelled|canceled|4001/.test(low))
     return "You cancelled the signature. Nothing was sent.";
   if(/insufficient.*(lamports|sol|funds)|attempt to debit|insufficient funds for rent|insufficient funds for fee/.test(low))
@@ -1264,12 +1266,96 @@ function clearTxPending(btnId,statusId){
   if(btn){ btn.disabled=false; if(btn.dataset.label) btn.textContent=btn.dataset.label; }
   if(st) st.textContent="";
 }
-async function privySolanaProvider(){
+/* ---------- Privy session verification ----------
+   The app shell restores instantly from the local profile so boot is
+   fast, but that profile is NOT proof of a live Privy session: if the
+   Privy tokens are gone (storage cleared, refresh token expired or
+   revoked) the UI still looked signed in and signing died with the
+   raw SDK error "No tokens found in storage". So before any Privy
+   signing we verify the real session: getAccessToken() (which makes
+   the SDK refresh the access token from its refresh token when it can)
+   plus client.user.get(). If that fails in a way that means "no
+   session", we re-initialise a fresh Privy client once and check
+   again. Still nothing -> a clear session-expired error the UI routes
+   to sign-in, preserving any trade plan. A plain network failure is
+   NOT treated as expiry, so a connection hiccup never logs anyone out. */
+function isPrivySessionError(e){
+  if(e&&e.sessionExpired) return true;
+  const raw=String((e&&(e.message||e.error||e.code))||e||"");
+  return /no tokens found in storage|no privy session|session (has )?expired|sign-in session has ended|not authenticated|unauthorized|invalid auth token|refresh token/i.test(raw);
+}
+function sessionExpiredError(){
+  const err=new Error("Session expired, sign in again. Nothing was sent.");
+  err.sessionExpired=true; err.userMessage=err.message;
+  return err;
+}
+async function checkPrivySessionOnce(){
   const client=await loadPrivy();
-  if(!client) throw new Error("Sign-in is not connected yet, so this wallet cannot sign. Import your wallet or connect Phantom/Solflare instead.");
-  const result=await client.user.get();
-  const privyUser=result&&result.user;
-  if(!privyUser) throw new Error("Your sign-in session has ended. Sign in again, then retry.");
+  if(!client) return {ok:false,definitive:true,client:null,user:null,token:null};
+  let token=null, tokenError=null;
+  try{ token=client.getAccessToken?await client.getAccessToken():null; }
+  catch(e){ tokenError=e; }
+  let privyUser=null, userError=null;
+  try{ const result=await client.user.get(); privyUser=(result&&result.user)||null; }
+  catch(e){ userError=e; }
+  if(token&&privyUser) return {ok:true,client:client,user:privyUser,token:token};
+  /* Definitive "no session": SDK says there are no tokens, or it
+     cleanly returned no token and no user. Network/transport errors
+     are ambiguous and must not be read as expiry. */
+  const definitive=isPrivySessionError(tokenError)||isPrivySessionError(userError)
+    ||(!tokenError&&!userError); /* clean SDK answer, but token/user missing */
+  return {ok:false,definitive:definitive,client:client,user:privyUser,token:token,
+    error:tokenError||userError||null};
+}
+async function verifyPrivySession(){
+  let check=await checkPrivySessionOnce();
+  if(check.ok) return check;
+  if(check.definitive){
+    /* One refresh/re-init attempt with a brand-new client (fresh
+       initialize() + secure iframe) in case the cached client lost
+       its token storage, then verify again before giving up. */
+    resetPrivyClient();
+    check=await checkPrivySessionOnce();
+    if(check.ok) return check;
+    if(check.definitive) throw sessionExpiredError();
+  }else{
+    /* Ambiguous (likely connection): one short retry before blocking. */
+    await new Promise(r=>setTimeout(r,700));
+    check=await checkPrivySessionOnce();
+    if(check.ok) return check;
+    if(check.definitive) throw sessionExpiredError();
+  }
+  const err=new Error("Tokay could not verify your sign-in session. Check your connection and try again. Nothing was sent.");
+  err.sessionUnverified=true; err.userMessage=err.message;
+  throw err;
+}
+/* Route a dead session to sign-in without losing work: keep the email
+   for prefill and any pending trade plan (with its Publish / TP-SL
+   switches) so it reopens after re-sign-in. Funds/wallet are untouched
+   onchain; only the stale local shell session is cleared, otherwise
+   the next boot would fake signed-in again. */
+function handleSessionExpired(pending){
+  try{
+    if(pending&&pending.plan)
+      store.set("pendingTradePlan",{plan:pending.plan,publish:!!pending.publish,
+        autoTpSl:pending.autoTpSl!==false,savedAt:Date.now()});
+    if(user&&user.email) store.set("lastSignInEmail",user.email);
+  }catch(e){}
+  const email=(user&&user.email)||store.get("lastSignInEmail","");
+  user=null; wallet=null; importedSecretKey=null; saveAll();
+  authMode="login"; currentPage="home"; renderAuth();
+  if(email){ const f=$("liEmail"); if(f) f.value=email; }
+  openModal(modalHead("Session expired, sign in again",
+      "Your sign-in session ended, so Tokay cannot sign yet. Nothing was sent and your funds are safe.")
+    +'<div class="guardbox">Sign in again with '+(email?esc(email):"your email")
+    +' and your wallet loads as before.'
+    +(pending&&pending.plan?" Your trade plan is saved and will reopen after you sign in.":"")
+    +'</div>'
+    +'<button class="btn primary block" onclick="closeModal();const f=document.getElementById(\'liEmail\');if(f)f.focus();">Sign in again</button>');
+}
+async function privySolanaProvider(){
+  const session=await verifyPrivySession();
+  const client=session.client, privyUser=session.user;
   let account=null;
   if(privyMod&&typeof privyMod.getUserEmbeddedSolanaWallet==="function"){
     try{ account=privyMod.getUserEmbeddedSolanaWallet(privyUser); }catch(e){}
@@ -1279,7 +1365,7 @@ async function privySolanaProvider(){
     account=list.find(a=>a&&a.type==="wallet"&&a.chain_type==="solana"&&a.address===wallet.address)||account;
   }
   if(!account||account.address!==wallet.address)
-    throw new Error("This wallet does not match your signed-in account. Sign in again, then retry.");
+    throw sessionExpiredError();
   let entropy=null;
   if(privyMod&&typeof privyMod.getEntropyDetailsFromUser==="function"){
     try{ entropy=privyMod.getEntropyDetailsFromUser(privyUser,account); }catch(e){}
@@ -1290,6 +1376,26 @@ async function privySolanaProvider(){
   if(!entropy||!entropy.entropyId)
     entropy={entropyId:account.address,entropyIdVerifier:"solana-address-verifier"};
   return client.embeddedWallet.getSolanaProvider(account,entropy.entropyId,entropy.entropyIdVerifier);
+}
+/* Run one Privy embedded-wallet request. If the SDK still reports
+   missing tokens at request time, re-verify/re-initialise once and
+   retry the request once; a genuinely dead session surfaces as the
+   clear session-expired error, never the raw SDK text. */
+async function privyProviderRequest(method,params){
+  try{
+    const provider=await privySolanaProvider();
+    return await provider.request({method:method,params:params});
+  }catch(e){
+    if(!isPrivySessionError(e)) throw e;
+    resetPrivyClient();
+    const provider=await privySolanaProvider(); /* throws sessionExpired if truly gone */
+    try{
+      return await provider.request({method:method,params:params});
+    }catch(e2){
+      if(isPrivySessionError(e2)) throw sessionExpiredError();
+      throw e2;
+    }
+  }
 }
 function connectedProvider(){
   return window.solana||(window.phantom&&window.phantom.solana)||window.solflare||null;
@@ -1332,9 +1438,8 @@ async function signBuiltTransaction(web3,tx,isVersioned){
   }
   /* Email / Google sign-in: Privy embedded wallet. Serialized bytes are
      passed so signing does not depend on matching web3.js object versions. */
-  const provider=await privySolanaProvider();
   const unsigned=isVersioned?tx.serialize():tx.serialize({requireAllSignatures:false,verifySignatures:false});
-  const res=await provider.request({method:"signTransaction",params:{transaction:unsigned}});
+  const res=await privyProviderRequest("signTransaction",{transaction:unsigned});
   const signed=res&&res.signedTransaction;
   if(!signed) throw new Error("Your wallet did not return a signed transaction. Nothing was sent.");
   return {signedBytes:signed instanceof Uint8Array?signed:new Uint8Array(signed)};
@@ -2378,7 +2483,7 @@ async function loadServerProfile(addr){
    Flow per Privy docs (docs.privy.io/recipes/core-js) and the official
    privy-vanilla-starter example: create client -> initialize() ->
    mount secure iframe + setMessagePoster/onMessage -> auth methods. */
-let privyClient=null, privyLoading=null, privyMod=null;
+let privyClient=null, privyLoading=null, privyMod=null, privyIframe=null;
 const PRIVY_EMBEDDED={ethereum:{createOnLogin:"users-without-wallets"},solana:{createOnLogin:"users-without-wallets"}};
 async function loadPrivy(){
   if(!CONFIG.PRIVY_APP_ID) return null;
@@ -2395,20 +2500,33 @@ async function loadPrivy(){
       iframe.style.display="none";
       iframe.setAttribute("aria-hidden","true");
       document.body.appendChild(iframe);
+      privyIframe=iframe;
       client.setMessagePoster(iframe.contentWindow);
-      window.addEventListener("message",(e)=>{
-        if(e.source!==iframe.contentWindow) return;
-        let data=e.data;
-        if(typeof data==="string"){ try{ data=JSON.parse(data); }catch(err){ return; } }
-        client.embeddedWallet.onMessage(data);
-      });
+      if(!window.__tokayPrivyMsgListener){
+        window.__tokayPrivyMsgListener=true;
+        window.addEventListener("message",(e)=>{
+          if(!privyClient||!privyIframe||e.source!==privyIframe.contentWindow) return;
+          let data=e.data;
+          if(typeof data==="string"){ try{ data=JSON.parse(data); }catch(err){ return; } }
+          privyClient.embeddedWallet.onMessage(data);
+        });
+      }
       privyClient=client;
       return client;
     })().catch(e=>{ privyLoading=null; throw e; });
   }
   return privyLoading;
 }
+/* Drop the cached Privy client + secure iframe so the next loadPrivy()
+   builds a fresh client and re-runs initialize() against token
+   storage. Used once when a session check reports missing tokens. */
+function resetPrivyClient(){
+  privyClient=null; privyLoading=null;
+  if(privyIframe&&privyIframe.parentNode) privyIframe.parentNode.removeChild(privyIframe);
+  privyIframe=null;
+}
 function privyErrorText(e){
+  if(isPrivySessionError(e)) return "Session expired, sign in again.";
   const m=e&&(e.message||e.error||e.code);
   return m?String(m):"unknown error";
 }
@@ -2454,11 +2572,13 @@ async function finishPrivySignIn(client,session,profile,kind){
   const email=(emailAcct&&emailAcct.address)||(googleAcct&&googleAcct.email)||(profile&&profile.email)||"";
   const name=(profile&&profile.name)||(googleAcct&&googleAcct.name)||(email?email.split("@")[0].replace(/[._-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase()):"Tokay User");
   const username=(profile&&profile.username)||(email?email.split("@")[0].toLowerCase():"tokayuser");
-  if(user&&wallet&&wallet.address===addr){ refreshWalletBalances(); if(sbSyncedWallet!==addr) loadServerProfile(addr); return; }
+  if(user&&wallet&&wallet.address===addr){ refreshWalletBalances(); if(sbSyncedWallet!==addr) loadServerProfile(addr);
+    if(typeof restorePendingTradeAfterSignIn==="function") restorePendingTradeAfterSignIn(); return; }
   const saved=store.get("profile:"+addr,null);
   finishSignIn(Object.assign({},saved||{},{name:(saved&&saved.name)||name,username:(saved&&saved.username)||username,email:email,walletAddress:addr}),kind);
   store.set("profile:"+addr,{name:user.name,username:user.username});
   loadServerProfile(addr);
+  if(typeof restorePendingTradeAfterSignIn==="function") restorePendingTradeAfterSignIn();
 }
 async function privyEmailFlow(email,profile){
   const client=await loadPrivy();
@@ -2546,12 +2666,35 @@ async function initPrivySession(){
     }
     if(pending&&!oauthCode) throw new Error("Google returned without a sign-in code. Please try again, or continue with email.");
     if(user&&wallet&&(wallet.kind==="imported"||wallet.kind==="connected")) return;
-    const result=await client.user.get();
-    const privyUser=result&&result.user;
+    /* The shell may have rendered from the local profile already (fast
+       boot / demo). Verify the real Privy session behind it: a live
+       session refreshes the profile; a definitively dead one routes
+       to sign-in instead of faking signed-in until signing fails.
+       An ambiguous check (network down) keeps the local shell and
+       lets the pre-signing verification decide later. */
+    if(!(user&&wallet)){
+      /* No local shell to protect: a plain session check, no client
+         reset under the sign-in form. Live session signs straight in. */
+      const result=await client.user.get().catch(()=>null);
+      const existing=result&&result.user;
+      if(existing){
+        const emailAcct=privyLinked(existing,"email");
+        const googleAcct=privyLinked(existing,"google_oauth");
+        await finishPrivySignIn(client,{user:existing},{},googleAcct&&!emailAcct?"google":"email");
+      }
+      return;
+    }
+    let session=null;
+    try{ session=await verifyPrivySession(); }
+    catch(e){
+      if(e&&e.sessionExpired){ handleSessionExpired(null); return; }
+      return; /* could not verify (connection): keep local shell */
+    }
+    const privyUser=session.user;
     if(privyUser){
       const emailAcct=privyLinked(privyUser,"email");
       const googleAcct=privyLinked(privyUser,"google_oauth");
-      await finishPrivySignIn(client,{user:privyUser},{},googleAcct&&!emailAcct?"google":"email");
+      await finishPrivySignIn(session.client,{user:privyUser},{},googleAcct&&!emailAcct?"google":"email");
     }
   }catch(e){
     if(isOAuthReturn){
@@ -3784,8 +3927,7 @@ async function signMessageBase58(message){
     return sigToBase58(await provider.signMessage(bytes));
   }
   /* Email / Google sign-in: Privy embedded wallet. */
-  const provider=await privySolanaProvider();
-  const res=await provider.request({method:"signMessage",params:{message:bytes}});
+  const res=await privyProviderRequest("signMessage",{message:bytes});
   return sigToBase58(res);
 }
 async function jupiterTriggerFetch(path,opts){
@@ -4018,7 +4160,9 @@ async function executeWatcherTpSl(order,price,reason){
     }
     refreshAfterTx();
   }catch(e){
-    if(e&&e.signature&&(e.unconfirmed||e.expired)){
+    if(e&&e.sessionExpired){
+      handleSessionExpired({plan:plan,publish:publish,autoTpSl:autoTpSl});
+    }else if(e&&e.signature&&(e.unconfirmed||e.expired)){
       updateTpSlOrder(order.id,{status:"filled",filledAt:Date.now(),fillPrice:price,
         fillReason:reason,signature:e.signature,
         lastError:"Sell broadcast but confirmation is slow — check the transaction before selling again."});
@@ -4176,9 +4320,8 @@ async function publishTradeToBots(plan,entryPrice,signature){
   if(!wallet||(wallet.kind!=="email"&&wallet.kind!=="google"))
     throw new Error("Publishing needs email/Google sign-in.");
   await syncProfileToSupabase(true); /* ensure the profile row exists */
-  const client=await loadPrivy();
-  const token=client&&client.getAccessToken?await client.getAccessToken():null;
-  if(!token) throw new Error("Sign-in session ended. Sign in again to publish.");
+  const session=await verifyPrivySession();
+  const token=session.token;
   const r=await fetch(CONFIG.SUPABASE_URL+"/functions/v1/publish-trade",{
     method:"POST",
     headers:{apikey:CONFIG.SUPABASE_ANON_KEY,Authorization:"Bearer "+CONFIG.SUPABASE_ANON_KEY,
@@ -4190,6 +4333,23 @@ async function publishTradeToBots(plan,entryPrice,signature){
   if(!r.ok) throw new Error(data.error||("Publish failed ("+r.status+")"));
   return data;
 }
+/* Reopen a trade plan saved when a session expired mid-confirm, once
+   the user is signed back in. Cleared before opening so it can never
+   loop; stale plans (>30 min) are dropped, prices requote fresh. */
+async function restorePendingTradeAfterSignIn(){
+  let pending=null;
+  try{ pending=store.get("pendingTradePlan",null); }catch(e){}
+  if(!pending||!pending.plan) return;
+  store.set("pendingTradePlan",null);
+  if(Date.now()-(pending.savedAt||0)>30*60*1000) return;
+  if(!user||!wallet||(wallet.kind!=="email"&&wallet.kind!=="google")) return;
+  const plan=pending.plan;
+  lastChatPlan=plan;
+  await refreshWalletBalances().catch(()=>{});
+  balance=totalBalance();
+  toast("Welcome back — reopening your saved trade plan. Check the fresh quote before confirming.",6000);
+  setTimeout(()=>{ try{ openTradeConfirm(plan,{publish:pending.publish,autoTpSl:pending.autoTpSl}); }catch(e){} },700);
+}
 async function executeTradeConfirm(){
   if(txInFlight){ toast("A transaction is already in progress. Please wait."); return; }
   if(!tradeExec){ toast("Still getting your quote. Give it a second."); return; }
@@ -4200,6 +4360,13 @@ async function executeTradeConfirm(){
   const autoTpSl=plan.side==="long"&&!!(autoEl&&autoEl.classList.contains("on"));
   txInFlight=true;
   try{
+    /* Verify the Privy session BEFORE quoting/signing, so a dead
+       session is caught here with the plan preserved, not as a raw
+       SDK error halfway through signing. */
+    if(wallet&&(wallet.kind==="email"||wallet.kind==="google")){
+      setTxPending("executeTradeBtn","tradeStatus","Checking your sign-in session…");
+      await verifyPrivySession();
+    }
     const res=await executeJupiterSwap(exec.from,exec.to,exec.atomicIn,{
       onStatus:text=>setTxPending("executeTradeBtn","tradeStatus",text)});
     const inAmount=Number(exec.atomicIn)/Math.pow(10,exec.from.decimals);
