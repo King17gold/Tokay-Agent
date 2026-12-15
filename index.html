@@ -275,8 +275,18 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
  .bottomnav button.on{background:var(--panel);color:var(--ink);box-shadow:0 4px 14px rgba(0,60,35,.1)}
  .bottomnav button.on svg{stroke:var(--deep)}
  .homegrid,.cols,.setgrid{grid-template-columns:1fr}
- .authlayout{grid-template-columns:1fr}.authleft{min-height:520px}.phone{right:10px;width:232px}
- .floatcard{left:16px;bottom:72px}.livepill{left:16px;bottom:172px}
+ .authwrap{padding:0;place-items:start stretch;background:var(--panel2)}
+ .browser{border:0;border-radius:0;box-shadow:none;width:100%}
+ .browserbar{display:none}
+ .authlayout{grid-template-columns:1fr}
+ .authleft{min-height:0;padding:22px 20px 24px}
+ .authleft h1{font-size:29px;margin:18px 0 8px;max-width:340px}
+ .authleft p{font-size:14px;line-height:1.55;max-width:340px}
+ .authleft .phone,.authleft .floatcard{display:none}
+ .authleft .livepill{position:static;display:inline-block;margin-top:16px;animation:none}
+ .authright{padding:24px 20px 34px}
+ .authright h2{font-size:24px}
+ .codeboxes{gap:6px}.codeboxes input{padding:13px 0;font-size:18px;border-radius:12px}
  .pubstats,.pubbtns{margin-left:0}.pubstats{grid-template-columns:1fr 1fr}
  .bigstats{grid-template-columns:1fr 1fr}
  .mrow{grid-template-columns:1.4fr 1fr auto}.mrank,.volcell,.mini{display:none}
@@ -284,7 +294,26 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
  .quick{grid-template-columns:repeat(4,1fr)}
  .composer{bottom:88px}
 }
-@media(max-width:480px){.quick{grid-template-columns:repeat(4,1fr);gap:8px}.qaction{font-size:11px;padding:12px 4px}.balancecard .amt{font-size:31px}.bubble,.incard{max-width:92%}.incard{margin-left:0}}
+@media(max-width:480px){
+ html,body{overflow-x:hidden}
+ .quick{grid-template-columns:repeat(4,1fr);gap:8px}.qaction{font-size:11px;padding:12px 4px}.qcircle,.qcircle svg{max-width:100%}.qcircle{width:44px;height:44px}
+ .balancecard{padding:18px}.balancecard .amt{font-size:30px}.addcircle{width:52px;height:52px}
+ .bubble,.incard{max-width:92%}.incard{margin-left:0}
+ .feedstrip{white-space:normal;border-radius:18px;line-height:1.5}
+ .pubbtns .btn{flex:1;min-width:0;padding:12px 8px;font-size:14px}
+ .mrow{gap:8px}.tokcell{gap:8px}.tlogo{width:40px;height:40px}
+ .actions4{gap:8px}
+ .profilecard .xlink{margin-left:0}
+ .setrow{flex-wrap:wrap}.setrow .value{margin-left:auto}
+ .overlay{padding:0;place-items:end stretch}
+ .modal{width:100%;border-radius:28px 28px 0 0;max-height:94vh;padding:20px 18px 28px}
+ .qrbox{width:min(224px,80vw);height:auto;aspect-ratio:1}
+ .swapamt{width:100px;font-size:24px}
+ .sendpill{padding:13px 20px}
+ .btnrow .btn{min-width:0}
+ .hero-chart .price{font-size:29px}
+ .toprow h1{font-size:24px}
+}
 </style>
 <script>
 "use strict";
