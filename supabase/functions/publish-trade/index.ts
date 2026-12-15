@@ -58,6 +58,16 @@ const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const TX_SIGNATURE_RE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 const TOKEN_RE = /^[A-Z0-9]{2,15}$/;
 
+// Accept every side spelling the app has sent: deployed builds
+// expected buy/sell, the app plan speaks long/short. Normalize to
+// the schema value (published_trades.side check: 'long'|'short').
+function normalizeSide(v: unknown): "long" | "short" | null {
+  const s = String(v ?? "").trim().toLowerCase();
+  if (s === "long" || s === "buy") return "long";
+  if (s === "short" || s === "sell") return "short";
+  return null;
+}
+
 function num(v: unknown): number | null {
   const n = typeof v === "number" ? v : parseFloat(String(v ?? ""));
   return Number.isFinite(n) ? n : null;
@@ -126,7 +136,7 @@ Deno.serve(async (req: Request) => {
       userObj.wallet_address ?? userObj.wallet ?? userObj.address ?? "",
   ).trim();
   const tokenSymbol = String(body.token ?? "").trim().toUpperCase();
-  const side = String(body.side ?? "").trim().toLowerCase();
+  const side = normalizeSide(body.side ?? body.direction);
   const leverage = num(body.leverage) ?? 1;
   const entryPrice = num(body.entry_price);
   const tpPct = num(body.tp_pct);
@@ -139,8 +149,8 @@ Deno.serve(async (req: Request) => {
   if (!TOKEN_RE.test(tokenSymbol)) {
     return json(req, 400, { error: "Invalid token symbol" });
   }
-  if (side !== "long" && side !== "short") {
-    return json(req, 400, { error: "Side must be long or short" });
+  if (!side) {
+    return json(req, 400, { error: "Side must be long, short, buy or sell" });
   }
   if (!(leverage > 0) || leverage > 5) {
     return json(req, 400, { error: "Leverage must be between 0 and 5" });

@@ -4328,12 +4328,17 @@ async function publishTradeToBots(plan,entryPrice,signature){
      `wallet`/`address` and rejected `wallet_address`-only payloads with
      "Missing or invalid address". All three are the same wallet. */
   const addr=wallet.address;
+  /* Deployed publish-trade expects side buy/sell (long spot = buy,
+     short spot = sell); direction keeps the long/short alias for
+     newer builds, which normalize either form to the schema's
+     long/short. Sending plan.side ("long") was rejected. */
+  const direction=plan.side==="short"?"short":"long";
   const r=await fetch(CONFIG.SUPABASE_URL+"/functions/v1/publish-trade",{
     method:"POST",
     headers:{apikey:CONFIG.SUPABASE_ANON_KEY,Authorization:"Bearer "+CONFIG.SUPABASE_ANON_KEY,
       "x-privy-token":token,"Content-Type":"application/json"},
     body:JSON.stringify({wallet_address:addr,wallet:addr,address:addr,
-      token:plan.token,side:plan.side,
+      token:plan.token,side:direction==="short"?"sell":"buy",direction,
       leverage:1,entry_price:entryPrice,tp_pct:plan.tpPct,sl_pct:plan.slPct,
       tx_signature:signature})});
   const data=await r.json().catch(()=>({}));
