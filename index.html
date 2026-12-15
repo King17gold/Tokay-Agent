@@ -512,6 +512,68 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
  .plancard,.incard .chartcard{padding:14px}
  .marks{font-size:11px}
 }
+
+/* Dark theme (Settings > Appearance). Variables first, then the many
+   hard-coded light surfaces are remapped so text stays readable. */
+html[data-theme="dark"]{color-scheme:dark;--green:#00B14F;--deep:#35E07F;--mint:#123527;--dark:#071A11;--panel:#10231A;--panel2:#142A20;--bg:#0A1711;--circle:#1B3528;--ink:#EDF6F0;--muted:#A9BDB2;--line:#2A4636;--shadow:0 16px 38px rgba(0,0,0,.5)}
+html[data-theme="dark"] body{background:var(--bg);color:var(--ink)}
+html[data-theme="dark"] .panel,html[data-theme="dark"] .qaction,html[data-theme="dark"] .pubcard,html[data-theme="dark"] .marketpanel,html[data-theme="dark"] .bigstat,html[data-theme="dark"] .traderow,html[data-theme="dark"] .dexcard,html[data-theme="dark"] .notifrow,html[data-theme="dark"] .tickerbtn{background:#12261C;border-color:var(--line);color:var(--ink)}
+html[data-theme="dark"] .field,html[data-theme="dark"] .askpill,html[data-theme="dark"] .searchbar,html[data-theme="dark"] .composer,html[data-theme="dark"] .attachpreview{background:#0F2118;border-color:#335442;color:var(--ink)}
+html[data-theme="dark"] .field::placeholder,html[data-theme="dark"] .askpill input::placeholder,html[data-theme="dark"] .composer input::placeholder,html[data-theme="dark"] .searchbar input::placeholder{color:#7E9688}
+html[data-theme="dark"] .bubble{background:#162E22;border-color:#2A4636;color:#EDF6F0;box-shadow:none}
+html[data-theme="dark"] .bubble.me{background:var(--green);color:#fff}
+html[data-theme="dark"] .plancard{background:#123527;border-color:#2E6B4A;color:#DFF2E7}
+html[data-theme="dark"] .plancard p{color:#B9D8C6}
+html[data-theme="dark"] .chip,html[data-theme="dark"] .pill{background:#1B3528;border-color:#335442;color:#DFF2E7}
+html[data-theme="dark"] .chip.on,html[data-theme="dark"] .pill.on{background:#E6F7EE;color:#0B2419;border-color:#E6F7EE}
+html[data-theme="dark"] .selector{background:var(--circle);border-color:#335442;color:var(--ink)}
+html[data-theme="dark"] select.selector{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23EDF6F0' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")}
+html[data-theme="dark"] .selector svg{stroke:var(--ink)}
+html[data-theme="dark"] .iconbtn svg,html[data-theme="dark"] .askpill svg,html[data-theme="dark"] .searchbar svg,html[data-theme="dark"] .micbtn svg{stroke:var(--ink)}
+html[data-theme="dark"] .modal,html[data-theme="dark"] .addsheet,html[data-theme="dark"] .addhead,html[data-theme="dark"] .addbody,html[data-theme="dark"] .addfoot,html[data-theme="dark"] .framespin{background:#12261C;color:var(--ink)}
+html[data-theme="dark"] .addhead,html[data-theme="dark"] .addfoot{border-color:#2A4636}
+html[data-theme="dark"] .optrow,html[data-theme="dark"] .swapbox,html[data-theme="dark"] .amtbox,html[data-theme="dark"] .checkoutcard,html[data-theme="dark"] .confirmdetails{background:#0F2118;border-color:var(--line);color:var(--ink)}
+html[data-theme="dark"] .optrow span,html[data-theme="dark"] .modalhead p,html[data-theme="dark"] .confirmnote,html[data-theme="dark"] .small,html[data-theme="dark"] .hint{color:var(--muted)}
+html[data-theme="dark"] .guardbox{background:#123527;border-color:#2E6B4A;color:#DFF2E7}
+html[data-theme="dark"] .warnbox{background:#3A2F10;border-color:#8A6D1F;color:#FFE9A8}
+html[data-theme="dark"] .danger{background:#33161C;border-color:#7A3340;color:#FFD7DE}
+html[data-theme="dark"] .danger p{color:#E8A7B2}
+html[data-theme="dark"] .btn.ghost{background:#1B3528;color:#DFF2E7}
+html[data-theme="dark"] .btn.google{background:#0F2118;border-color:#335442;color:var(--ink)}
+html[data-theme="dark"] .kv,html[data-theme="dark"] .setrow,html[data-theme="dark"] .assetrow,html[data-theme="dark"] .actrow,html[data-theme="dark"] .mrow,html[data-theme="dark"] .dexrow,html[data-theme="dark"] .tstep{border-color:#24402F}
+html[data-theme="dark"] .assetrow span,html[data-theme="dark"] .actrow span,html[data-theme="dark"] .tokcell span,html[data-theme="dark"] .dexrow span,html[data-theme="dark"] .pubhead .sub2,html[data-theme="dark"] .traderow span,html[data-theme="dark"] .tstep span,html[data-theme="dark"] .notifrow span{color:var(--muted)}
+html[data-theme="dark"] .pubstat{background:#0F2118;border-color:#24402F}
+html[data-theme="dark"] .pubstat small,html[data-theme="dark"] .bigstat small{color:var(--muted)}
+html[data-theme="dark"] .addrbox,html[data-theme="dark"] .hashbox{background:#0F2118;border-color:#335442;color:#DFF2E7}
+html[data-theme="dark"] .bottomnav{background:#10231A;border-color:#2A4636}
+html[data-theme="dark"] .bottomnav button{color:#A9BDB2}
+html[data-theme="dark"] .bottomnav button svg{stroke:#A9BDB2}
+html[data-theme="dark"] .bottomnav button.on{background:#1B3528;color:#fff}
+html[data-theme="dark"] .bottomnav button.on svg{stroke:#35E07F}
+html[data-theme="dark"] .authwrap{background:#071A11}
+html[data-theme="dark"] .browser{background:var(--panel2);border-color:#2A4636}
+html[data-theme="dark"] .browserbar{background:#0F2118;border-color:#2A4636}
+html[data-theme="dark"] .url{background:#0A1711;border-color:#2A4636;color:var(--muted)}
+html[data-theme="dark"] .reply{background:#162E22;border-color:#2A4636;color:#DFF2E7}
+html[data-theme="dark"] .codeboxes input{background:#0F2118;border-color:#335442;color:var(--ink)}
+html[data-theme="dark"] .switch{background:#335442}
+html[data-theme="dark"] .switch.on{background:var(--green)}
+html[data-theme="dark"] .switch:disabled{opacity:.45;cursor:not-allowed}
+html[data-theme="dark"] .dexbadge{background:#1B3528;border-color:#335442;color:#BFE9CF}
+html[data-theme="dark"] .seemore{background:#123527;border-color:#2E6B4A;color:#BFE9CF}
+html[data-theme="dark"] .listmeta{color:var(--muted)}
+html[data-theme="dark"] .mlist-scroll{scrollbar-color:#00B14F #12261C}
+html[data-theme="dark"] .toggle2{background:var(--circle)}
+html[data-theme="dark"] .toggle2 button{color:var(--muted)}
+html[data-theme="dark"] .qrbox{background:#fff}
+html[data-theme="dark"] .verified{background:#123527;color:#35E07F}
+html[data-theme="dark"] #toast{background:#E6F7EE;color:#0B2419}
+.switch:disabled{opacity:.45;cursor:not-allowed}
+#toast{z-index:500!important;visibility:hidden}
+#toast.show{visibility:visible}
+.legaltext{font-size:14px;line-height:1.65;color:inherit}
+.legaltext h3{margin:18px 0 6px;font-size:16px}
+.legaltext p{margin:0 0 10px}
 </style>
 <script>
 "use strict";
@@ -562,8 +624,8 @@ const store = {
   get(k,d){ try{ const v=localStorage.getItem("tokay-agent:"+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
   set(k,v){ try{ localStorage.setItem("tokay-agent:"+k,JSON.stringify(v)); }catch(e){} }
 };
-function toast(msg,ms){ const t=$("toast"); if(!t) return; t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),ms||2600); }
-function hideToast(){ const t=$("toast"); if(t){ clearTimeout(t._h); t.classList.remove("show"); } }
+function toast(msg,ms){ const t=$("toast"); if(!t) return; clearTimeout(t._h); t.classList.remove("show"); t.textContent=msg; void t.offsetWidth; t.classList.add("show"); t._h=setTimeout(()=>{ t.classList.remove("show"); setTimeout(()=>{ if(!t.classList.contains("show")) t.textContent=""; },350); },ms||2600); }
+function hideToast(){ const t=$("toast"); if(t){ clearTimeout(t._h); t.classList.remove("show"); t.textContent=""; } }
 const fmtUsd = n => { if(!isFinite(n)) return "—"; const a=Math.abs(n); return (n<0?"-$":"$")+a.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:a>=1?2:6}); };
 const fmtPrice = n => { if(n==null||!isFinite(n)) return "—"; if(n>=1) return "$"+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); if(n>=0.01) return "$"+Number(n).toFixed(4); return "$"+Number(n).toPrecision(4); };
 const cappedDailyCap = () => Math.max(0,Math.min(Number(settings.dailyCap)||0,totalBalance()||0));
@@ -654,7 +716,23 @@ const DEFAULT_SETTINGS = {maxLev:5,riskPct:1,dailyCap:50,confirmTrade:true,confi
   copyMax:100,copyStop:15,currency:"NGN",owomintAccept:"Any token",explain:"Simple",briefing:true,alerts:true,copyAlerts:true,
   theme:"Light",twofa:false,xLinked:false};
 let settings = Object.assign({},DEFAULT_SETTINGS,store.get("settings",{}));
-settings.maxLev=Math.min(5,Number(settings.maxLev)||5);
+function normalizeSettings(){
+  const lev=Number(settings.maxLev);
+  settings.maxLev=[1,2,3,5].includes(lev)?lev:5;
+  settings.theme=settings.theme==="Dark"?"Dark":"Light";
+  settings.twofa=false; /* 2FA is not live yet — never claim it is on */
+  settings.confirmTrade=settings.confirmTrade!==false;
+}
+normalizeSettings();
+function applyTheme(){
+  document.documentElement.dataset.theme=settings.theme==="Dark"?"dark":"light";
+  document.documentElement.style.colorScheme=settings.theme==="Dark"?"dark":"light";
+}
+applyTheme();
+function riskGuardHtml(){
+  return "<b>Risk guard "+(settings.confirmTrade?"on":"partly off")+"</b>Max "+settings.maxLev+"x leverage · daily loss cap active · "
+    +(settings.confirmTrade?"confirm before every trade":"trade confirmation is OFF in Settings");
+}
 let user = store.get("user",null);
 let wallet = store.get("wallet",null);
 let balance = 0;
@@ -2212,8 +2290,9 @@ function applyServerProfile(row){
   if(row.bio!=null) user.bio=row.bio;
   if(row.x_handle){ user.x=row.x_handle; settings.xLinked=true; }
   if(row.settings&&typeof row.settings==="object"){
-    settings=Object.assign({},DEFAULT_SETTINGS,settings,row.settings);
-    settings.maxLev=Math.min(5,Number(settings.maxLev)||5);
+    const localAt=Number(settings.updatedAt)||0, serverAt=Number(row.settings.updatedAt)||0;
+    if(serverAt>=localAt) settings=Object.assign({},DEFAULT_SETTINGS,settings,row.settings);
+    normalizeSettings(); applyTheme(); renderAppKeepPage();
   }
   saveAll();
   store.set("profile:"+row.wallet_address,{name:user.name,username:user.username});
@@ -2513,10 +2592,17 @@ function doImport(){
     setTimeout(()=>{ toast("Link your email in Settings to secure your account."); goPage("settings"); },600);
   } else finishSignIn(user,"imported");
 }
-async function logOut(){
+function logOut(){
+  openModal(modalHead("Log out?","Your wallet and funds stay safe on Solana. You can sign back in anytime"+((user&&user.email)?" with "+esc(user.email):"")+".")
+    +'<div class="guardbox">Wallet <b>'+esc(shortAddr(wallet&&wallet.address))+'</b> · Payment ID <b>@'+esc(username())+'</b><br>Logging out only ends this session on this device. It does not move or delete your funds.</div>'
+    +'<div class="btnrow"><button class="btn ghost" onclick="closeModal()">Cancel</button>'
+    +'<button class="btn" style="background:#D92D20" onclick="doLogOut()">Log out</button></div>');
+}
+async function doLogOut(){
+  closeModal();
   try{ const client=await loadPrivy(); if(client) await client.auth.logout(); }catch(e){}
-  user=null; wallet=null; importedSecretKey=null; holdings={}; activity=[];
-  saveAll(); authMode="login"; renderAuth(); toast("Logged out. Your wallet stays safe.");
+  user=null; wallet=null; importedSecretKey=null; holdings={}; unknownHoldings=[]; activity=[];
+  saveAll(); authMode="login"; currentPage="home"; renderAuth(); toast("Logged out. Your wallet stays safe.");
 }
 
 /* ---------- Shell ---------- */
@@ -2529,7 +2615,7 @@ function renderApp(){
   $("app").innerHTML = '<div class="shell">'
     +'<aside class="side"><div class="logo">'+logoMark()+'Tokay Agent</div>'
     +'<nav class="nav">'+NAV.map(n=>'<button data-nav="'+n[0]+'" onclick="goPage(\''+n[0]+'\')"><span class="ncircle">'+I[n[0]]+'</span>'+n[1]+'</button>').join("")+'</nav>'
-    +'<div class="sidecard"><b>Risk guard on</b>Max '+settings.maxLev+'x leverage · daily loss cap active · confirm before every trade</div></aside>'
+    +'<div class="sidecard">'+riskGuardHtml()+'</div></aside>'
     +'<main class="main" id="main"></main></div>'
     +'<nav class="bottomnav">'+[["home","Home"],["chat","Chat"],["bots","Bots"],["wallet","Wallet"],["settings","Me"]].map(n=>'<button data-nav="'+n[0]+'" onclick="goPage(\''+n[0]+'\')">'+I[n[0]]+n[1]+'</button>').join("")+'</nav>'
     +'<div id="pullRefresh" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg></div>';
@@ -2645,7 +2731,13 @@ function renderDynamic(){
   document.querySelectorAll("[data-live]").forEach(el=>{ el.textContent=liveData?"● Live CoinGecko data":"● Prices may be delayed"; });
 }
 /* ---------- Modal ---------- */
-function openModal(html){ $("modalRoot").innerHTML='<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="modal">'+html+'</div></div>'; }
+function openModal(html){ $("modalRoot").innerHTML='<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true">'+html+'</div></div>'; }
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Escape") return;
+  if($("confirmOverlay")){ e.preventDefault(); e.stopPropagation(); resolveConfirmTx(false); return; }
+  const root=$("modalRoot");
+  if(root&&root.innerHTML.trim()){ e.preventDefault(); closeModal(); }
+},true);
 function closeModal(){ resolveConfirmTx(false); stopScan(); stopAddPoll(); if(typeof checkoutFrameTimer!=="undefined") clearTimeout(checkoutFrameTimer); $("modalRoot").innerHTML=""; }
 /* In-app confirm dialog (replaces native confirm): promise-based, stacks
    over the open Send/Swap sheet so Cancel returns to the form as-is. */
@@ -2653,7 +2745,6 @@ let confirmResolver=null;
 function resolveConfirmTx(ok){
   const r=confirmResolver; confirmResolver=null;
   const el=$("confirmOverlay"); if(el) el.remove();
-  document.removeEventListener("keydown",confirmTxKeys);
   if(r) r(!!ok);
 }
 function confirmTxKeys(e){ if(e.key==="Escape") resolveConfirmTx(false); }
@@ -2671,7 +2762,6 @@ function confirmTx(opts){
     +'<button class="btn" id="confirmTxBtn" onclick="resolveConfirmTx(true)">'+esc(opts.confirmLabel||"Confirm")+'</button></div></div>';
   wrap.addEventListener("click",e=>{ if(e.target===wrap) resolveConfirmTx(false); });
   $("modalRoot").appendChild(wrap);
-  document.addEventListener("keydown",confirmTxKeys);
   const btn=$("confirmTxBtn"); if(btn) btn.focus();
   return new Promise(resolve=>{ confirmResolver=resolve; });
 }
@@ -5393,7 +5483,7 @@ function setRow(label,sub,control){
   return '<div class="setrow"><div>'+label+(sub?'<span>'+sub+'</span>':"")+'</div>'+control+'</div>';
 }
 function selSetting(key,options){
-  return '<select class="selector value" onchange="updateSetting(\''+key+'\',this.value)">'
+  return '<select class="selector value" aria-label="'+key+'" onchange="updateSetting(\''+key+'\',this.value)">'
     +options.map(o=>'<option value="'+o[0]+'"'+(String(settings[key])===String(o[0])?" selected":"")+'>'+o[1]+'</option>').join("")+'</select>';
 }
 function switchSetting(key){
@@ -5402,11 +5492,18 @@ function switchSetting(key){
 function updateSetting(key,value){
   const numeric=["maxLev","riskPct","dailyCap","copyMax","copyStop"];
   settings[key]=numeric.includes(key)?Number(value):value;
-  saveAll(); toast("Settings saved."); queueProfileSync();
-  if(key==="maxLev"||key==="riskPct"||key==="dailyCap") renderAppKeepPage();
+  normalizeSettings(); settings.updatedAt=Date.now();
+  if(key==="theme") applyTheme();
+  saveAll(); toast(key==="theme"?(settings.theme+" theme on."):"Settings saved."); queueProfileSync();
+  renderAppKeepPage();
 }
-function toggleSetting(key,el){ settings[key]=!settings[key]; saveAll(); el.classList.toggle("on",settings[key]); toast("Settings saved."); queueProfileSync(); }
-function renderAppKeepPage(){ const sc=document.querySelector(".sidecard"); if(sc) sc.innerHTML="<b>Risk guard on</b>Max "+settings.maxLev+"x leverage · daily loss cap active · confirm before every trade"; }
+function toggleSetting(key,el){
+  if(key==="twofa"){ settings.twofa=false; toast("Two-factor authentication is coming soon — it is not on yet."); return; }
+  settings[key]=!settings[key]; settings.updatedAt=Date.now(); saveAll();
+  if(el) el.classList.toggle("on",settings[key]);
+  toast("Settings saved."); queueProfileSync(); renderAppKeepPage();
+}
+function renderAppKeepPage(){ const sc=document.querySelector(".sidecard"); if(sc) sc.innerHTML=riskGuardHtml(); }
 function viewSettings(){
   const initial=displayName()[0].toUpperCase();
   return '<h1 style="margin:0;font-size:28px">Settings</h1><div class="topsub" style="margin-bottom:16px">Your profile, wallet, risk rules and agent — all in one place.</div>'
@@ -5417,14 +5514,14 @@ function viewSettings(){
     +'<div class="setgrid">'
     +'<div class="panel"><h3>Profile</h3><div class="hint">Shows on Bots when you publish a trade</div>'
     +setRow("Edit profile","Payment ID @"+esc(username())+" · name, nickname, bio",'<button class="arrow" onclick="editProfile()">›</button>')
-    +setRow("Date of birth","Private, never shown",'<button class="arrow" onclick="toast(\'Date of birth stays private and is never shown publicly.\')">›</button>')
+    +setRow("Date of birth",(user&&user.dob)?"Saved privately on this device":"Private, never shown",'<button class="arrow" onclick="editDob()" aria-label="Edit date of birth">›</button>')
     +setRow("X account","Optional. Shows on your publisher profile",'<button class="selector value" onclick="linkX()">'+(settings.xLinked?"Linked":"Link")+'</button>')
     +'</div>'
     +'<div class="panel"><h3>Account &amp; Security</h3><div class="hint">No KYC. Your wallet, your keys.</div>'
     +setRow("Email",esc((user&&user.email)||"Not linked yet"),'<button class="arrow" onclick="linkEmail()">›</button>')
-    +setRow("Login method",wallet.kind==="connected"?"Connected wallet":wallet.kind==="imported"?"Imported wallet":"Email · wallet generated for you",'<button class="arrow" onclick="toast(\'Manage login methods with your account provider.\')">›</button>')
-    +setRow("Two-factor authentication","",switchSetting("twofa"))
-    +setRow("Export wallet","Move your wallet to Phantom anytime",'<button class="arrow" onclick="exportWallet()">›</button>')
+    +setRow("Login method",loginMethodLabel(),'<button class="arrow" onclick="loginMethodDetails()" aria-label="Login method details">›</button>')
+    +setRow("Two-factor authentication — coming soon","Not live yet, so it cannot be switched on",'<button class="switch" disabled aria-disabled="true" aria-label="Two-factor authentication coming soon" title="Coming soon"></button>')
+    +setRow("Export wallet",wallet.kind==="email"||wallet.kind==="google"?"Private-key export is coming soon":"Export from your original wallet app",'<button class="arrow" onclick="exportWallet()">›</button>')
     +'</div>'
     +'<div class="panel"><h3>Trading &amp; Risk</h3><div class="hint">Controls Chat and the Markets Trade popup</div>'
     +setRow("Max leverage","",selSetting("maxLev",[[1,"1x"],[2,"2x"],[3,"3x"],[5,"5x"]]))
@@ -5436,7 +5533,7 @@ function viewSettings(){
     +setRow("Max per copied trader","",selSetting("copyMax",[[50,"$50"],[100,"$100"],[250,"$250"],[500,"$500"]]))
     +setRow("Stop copying if loss reaches","",selSetting("copyStop",[[10,"10%"],[15,"15%"],[25,"25%"]]))
     +setRow("Publish my trades by default","",switchSetting("publishDefault"))
-    +setRow("Publisher earnings","Paid to your wallet",'<button class="arrow" onclick="toast(\'Publisher earnings are paid to '+esc(shortAddr(wallet.address))+'.\')">›</button>')
+    +setRow("Publisher earnings","$0.00 · no earnings yet",'<button class="arrow" onclick="publisherEarnings()" aria-label="Publisher earnings">›</button>')
     +'</div>'
     +'<div class="panel"><h3>Wallet &amp; Payments</h3><div class="hint">Controls Wallet and OwoMint checkout</div>'
     +setRow("Wallet address",esc(shortAddr(wallet.address))+" · Solana mainnet",'<button class="selector value" onclick="copyText(\''+wallet.address+'\')">Copy</button>')
@@ -5452,11 +5549,11 @@ function viewSettings(){
     +'</div>'
     +'<div class="panel"><h3>Appearance</h3>'
     +setRow("Theme","",selSetting("theme",[["Light","Light"],["Dark","Dark"]]))
-    +setRow("Language","Plain English",'<button class="arrow" onclick="toast(\'Plain English is the default language.\')">›</button>')
+    +setRow("Language","Plain English",'<button class="selector value" onclick="languagePicker()">Plain English</button>')
     +'</div>'
     +'<div class="panel"><h3>Help</h3>'
-    +setRow("Help centre","",'<button class="arrow" onclick="goPage(\'chat\')">›</button>')
-    +setRow("Terms and privacy","",'<button class="arrow" onclick="toast(\'Terms and privacy open with the full launch.\')">›</button>')
+    +setRow("Help centre","Answers in plain English",'<button class="arrow" onclick="helpCentre()">›</button>')
+    +setRow("Terms and privacy","How Tokay works and what data it keeps",'<button class="arrow" onclick="termsPrivacy()">›</button>')
     +setRow("App version","Tokay Agent 1.0","")
     +'</div>'
     +'</div>'
@@ -5478,14 +5575,113 @@ function doLinkX(){
   softRerender();
 }
 function linkEmail(){
-  openModal(modalHead("Link email","Secure your account and recover access anytime.")
-    +'<label>Email address</label><input class="field" id="linkEmailField" placeholder="Enter your email address">'
-    +'<button class="btn primary block" onclick="doLinkEmail()">Send code</button>');
+  const email=(user&&user.email)||"";
+  const privyLogin=wallet&&(wallet.kind==="email"||wallet.kind==="google");
+  openModal(modalHead(email?"Your email":"Link email",email?"This email is linked to your Tokay account.":"Add an email so you can recover access.")
+    +'<label>Email address</label><input class="field" id="linkEmailField" type="email" placeholder="Enter your email address" value="'+esc(email)+'" '+(privyLogin&&email?"readonly":"")+' autocomplete="email">'
+    +(privyLogin&&email
+      ? '<div class="guardbox"><b>Linked ✓</b> You sign in with this email. Changing your login email is coming soon — Tokay will not pretend a code was sent.</div>'
+        +'<button class="btn primary block" onclick="closeModal()">Done</button>'
+      : '<div class="small" style="text-align:left">Saved on this device as your contact email. It does not change how you sign in.</div>'
+        +'<button class="btn primary block" onclick="doLinkEmail()">Save email</button>')
+    +'<button class="btn ghost block" onclick="closeModal()">Cancel</button>');
 }
 function doLinkEmail(){
-  const email=(($("linkEmailField")||{}).value||"").trim();
+  const email=(($("linkEmailField")||{}).value||"").trim().toLowerCase();
   if(!validEmail(email)){ toast("Enter a valid email address."); return; }
-  user.email=email; saveAll(); closeModal(); toast("Email linked: "+email); softRerender();
+  user.email=email; saveAll(); closeModal(); toast("Email saved: "+email); softRerender();
+}
+function loginMethodLabel(){
+  if(!wallet) return "—";
+  if(wallet.kind==="connected") return "Connected wallet · "+shortAddr(wallet.address);
+  if(wallet.kind==="imported") return "Imported wallet · "+shortAddr(wallet.address);
+  if(wallet.kind==="google") return "Google"+((user&&user.email)?" · "+user.email:"")+" · wallet generated for you";
+  return "Email"+((user&&user.email)?" · "+user.email:"")+" · wallet generated for you";
+}
+function loginMethodDetails(){
+  const kind=wallet?wallet.kind:"email";
+  const method=kind==="connected"?"Connected wallet (Phantom / Solflare)"
+    :kind==="imported"?"Imported wallet (private key, this session only)"
+    :kind==="google"?"Google sign-in via Privy":"Email code sign-in via Privy";
+  openModal(modalHead("Login method","How you sign in to Tokay Agent.")
+    +'<div class="confirmdetails">'
+    +'<div class="kv"><span>Method</span><b>'+esc(method)+'</b></div>'
+    +'<div class="kv"><span>Email</span><b>'+esc((user&&user.email)||"Not linked")+'</b></div>'
+    +'<div class="kv"><span>Payment ID</span><b>@'+esc(username())+'</b></div>'
+    +'<div class="kv"><span>Wallet</span><b class="mono">'+esc(wallet?wallet.address:"—")+'</b></div>'
+    +'<div class="kv"><span>Network</span><b>Solana mainnet</b></div></div>'
+    +(kind==="imported"?'<div class="warnbox">Your imported key is kept in memory for this session only. It is never saved. After logging out you will need to import again.</div>':"")
+    +(kind==="connected"?'<div class="guardbox">Your keys stay in your wallet app. Tokay only asks it to sign.</div>':"")
+    +'<button class="btn primary block" onclick="copyText(\''+(wallet?wallet.address:"")+'\')">Copy wallet address</button>'
+    +'<button class="btn ghost block" onclick="closeModal()">Close</button>');
+}
+function editDob(){
+  const today=new Date().toISOString().slice(0,10);
+  openModal(modalHead("Date of birth","Private. Never shown on your profile or Bots, and never synced to your account.")
+    +'<label>Date of birth</label><input class="field" id="dobField" type="date" max="'+today+'" value="'+esc((user&&user.dob)||"")+'">'
+    +'<div class="small" style="text-align:left">Saved only on this device. You can remove it anytime.</div>'
+    +'<button class="btn primary block" onclick="saveDob()">Save privately</button>'
+    +((user&&user.dob)?'<button class="btn ghost block" onclick="removeDob()">Remove date of birth</button>':"")
+    +'<button class="btn ghost block" onclick="closeModal()">Cancel</button>');
+}
+function saveDob(){
+  const v=(($("dobField")||{}).value||"").trim();
+  if(!v){ toast("Pick your date of birth first."); return; }
+  const d=new Date(v+"T00:00:00");
+  if(isNaN(d.getTime())||d.getTime()>Date.now()){ toast("That date does not look right."); return; }
+  user.dob=v; saveAll(); closeModal(); toast("Date of birth saved privately."); softRerender();
+}
+function removeDob(){ if(user) delete user.dob; saveAll(); closeModal(); toast("Date of birth removed."); softRerender(); }
+function languagePicker(){
+  openModal(modalHead("Language","Tokay speaks plain English.")
+    +'<button class="optrow methodcard sel" onclick="closeModal();toast(\'Plain English is on.\')"><span><b>Plain English</b><span>Short words, no jargon. On now.</span></span><span class="tick">✓</span></button>'
+    +'<button class="optrow methodcard disabled" disabled><span><b>More languages</b><span>Coming soon — not available yet.</span></span></button>'
+    +'<button class="btn ghost block" onclick="closeModal()">Close</button>');
+}
+function helpCentre(){
+  const qa=[
+    ["How do I add funds?","Tap Add funds on Home or Wallet. You can receive SOL from an exchange or another wallet with your address or QR code. Card checkout is still being set up with our payment partners, so Tokay will tell you plainly if it is not ready."],
+    ["What is my payment ID?","Your username, like @"+username()+". Friends can send to that ID instead of a long wallet address. Tokay always shows the resolved wallet before you confirm."],
+    ["Is my wallet safe?","Your embedded wallet is created for you at sign-in and you sign every send, swap and trade yourself. Tokay never asks for your private key or seed phrase in chat. Anyone who asks for those is scamming you."],
+    ["What does Confirm before every trade do?","When it is on, Tokay shows a confirm sheet with amount, entry, TP/SL and risk before anything is signed. Turn it off in Settings > Trading & Risk only if you are sure."],
+    ["Are TP/SL automatic?","Spot trades can set automatic take-profit / stop-loss orders. The confirm sheet tells you exactly which kind you are getting before you sign. Leveraged perps are not live yet."],
+    ["Where does market data come from?","CoinGecko — prices, charts, trending coins and on-chain DEX pools. Your balance and activity come straight from Solana."]
+  ];
+  openModal(modalHead("Help centre","Plain answers, no jargon.")
+    +qa.map(x=>'<div class="guardbox" style="margin-top:11px"><b>'+esc(x[0])+'</b><br>'+esc(x[1])+'</div>').join("")
+    +'<button class="btn primary block" onclick="closeModal();goPage(\'chat\')">Ask Tokay in Chat</button>'
+    +'<button class="btn ghost block" onclick="closeModal()">Close</button>');
+}
+function termsPrivacy(){
+  openModal(modalHead("Terms and privacy","The short, honest version.")
+    +'<div class="legaltext">'
+    +'<h3>What Tokay Agent is</h3><p>Tokay Agent is a personal crypto agent on Solana. It shows live CoinGecko market data, helps you plan trades with risk rules, and lets you send, swap and publish spot trades from your own wallet. It is not a bank, exchange or financial adviser, and nothing in the app is financial advice.</p>'
+    +'<h3>Your wallet, your keys</h3><p>When you sign in with email or Google, an embedded Solana wallet is generated for you through Privy. You sign every transaction yourself. Tokay cannot move your funds without your signature, and will never ask for your private key or seed phrase in chat. If you import a wallet, the key stays in memory on your device for that session only.</p>'
+    +'<h3>Trading risk</h3><p>Crypto prices move fast and you can lose money, including everything you put into a trade. Leverage, where offered, multiplies losses as well as gains. Check every confirm sheet carefully — Solana transfers cannot be undone.</p>'
+    +'<h3>What data Tokay keeps</h3><p>Your profile (name, payment ID, nickname, bio, optional X handle) and settings sync to your account so they follow you across devices. Published trades are public on Bots with their onchain transaction link. Chat history, notifications and your date of birth stay on your device. Market data comes from CoinGecko; balances and activity are read from Solana.</p>'
+    +'<h3>No KYC, no selling your data</h3><p>Tokay does not ask for identity documents and does not sell your personal data. Card on-ramp partners, when live, run their own checks on their own secure pages — card numbers are never entered in Tokay.</p>'
+    +'<h3>Honest limits</h3><p>Some features are still being built and are labelled as coming soon in the app, including two-factor authentication, private-key export, leveraged perps and automatic copy execution. Tokay will not pretend a feature works before it does.</p>'
+    +'</div>'
+    +'<button class="btn primary block" onclick="closeModal()">I understand</button>');
+}
+async function publisherEarnings(){
+  openModal(modalHead("Publisher earnings","What you have earned from published trades.")
+    +'<div id="pubEarningsBody"><div class="guardbox">Checking your published trades…</div></div>'
+    +'<button class="btn ghost block" onclick="closeModal()">Close</button>');
+  let count=null;
+  try{
+    if(sbConfigured()&&wallet){
+      const rows=await sbRest("published_trades?select=id&wallet_address=eq."+encodeURIComponent(wallet.address)+"&limit=100");
+      count=(rows||[]).length;
+    }
+  }catch(e){ count=null; }
+  const el=$("pubEarningsBody"); if(!el) return;
+  el.innerHTML='<div class="confirmdetails">'
+    +'<div class="kv"><span>Earnings</span><b>$0.00</b></div>'
+    +'<div class="kv"><span>Published trades</span><b>'+(count==null?"Could not check":count)+'</b></div>'
+    +'<div class="kv"><span>Payout wallet</span><b>'+esc(shortAddr(wallet?wallet.address:""))+'</b></div></div>'
+    +'<div class="guardbox" style="margin-top:13px"><b>No earnings yet.</b> Copier fees are not live, so publishing a trade does not earn money yet. When publisher earnings launch, they will be paid to your wallet and shown here.</div>'
+    +'<button class="btn primary block" onclick="closeModal();goPage(\'bots\')">View Bots</button>';
 }
 let epPaymentIdTimer=null, epPaymentIdSeq=0, epPaymentIdCheckedId="", epPaymentIdState="own";
 function normalizedPaymentId(value){
@@ -5597,23 +5793,44 @@ async function saveProfile(){
     user.username=paymentId;
     user.nickname=$("epNick").value.trim(); user.bio=$("epBio").value.trim();
     saveAll(); closeModal(); softRerender();
-    const synced=await syncProfileToSupabase(false);
-    toast(synced?"Profile saved and synced. Your payment ID is @"+paymentId:"Profile saved on this device.");
+    toast("Profile saved. Your payment ID is @"+paymentId,4000);
+    const synced=await syncProfileToSupabase(true);
+    if(synced) toast("Profile saved and synced. Your payment ID is @"+paymentId,4000);
     softRerender();
   }finally{
     const b=$("epSave");
     if(b) b.disabled=!(epPaymentIdState==="own"||epPaymentIdState==="available");
   }
 }
-function exportWallet(){
-  openModal(modalHead("Export wallet","Move your wallet to Phantom or another Solana wallet.")
-    +'<div class="warnbox">Your private key controls your funds. Never share it, never paste it into chat, and store it somewhere safe.</div>'
-    +'<div class="guardbox">Wallet address<br><b style="word-break:break-all">'+esc(wallet.address)+'</b></div>'
+async function exportWallet(){
+  const kind=wallet?wallet.kind:"email";
+  if(kind==="connected"||kind==="imported"){
+    openModal(modalHead("Export wallet","Your keys already live outside Tokay.")
+      +'<div class="guardbox">'+(kind==="connected"
+        ? "This is a connected wallet. Export its private key or seed phrase from Phantom / Solflare itself — Tokay never holds it."
+        : "You imported this wallet, so you already hold its private key. Tokay keeps it in memory for this session only and never saves it.")
+      +'</div><div class="guardbox">Wallet address<br><b style="word-break:break-all">'+esc(wallet.address)+'</b></div>'
+      +'<button class="btn primary block" onclick="copyText(\''+wallet.address+'\')">Copy wallet address</button>'
+      +'<button class="btn ghost block" onclick="closeModal()">Close</button>');
+    return;
+  }
+  /* Privy client-side key export is React-SDK only; the vanilla core SDK
+     used here has no export method. Try it if a future SDK adds one,
+     otherwise say so plainly instead of faking a secure window. */
+  try{
+    const client=await loadPrivy();
+    const fn=client&&((client.embeddedWallet&&client.embeddedWallet.exportWallet)||client.exportWallet);
+    if(typeof fn==="function"){ await fn.call(client.embeddedWallet||client,{address:wallet.address}); return; }
+  }catch(e){ toast("Export could not open: "+privyErrorText(e),6000); return; }
+  openModal(modalHead("Export wallet — coming soon","Private-key export is not live in Tokay yet.")
+    +'<div class="warnbox">Your private key controls your funds. Never share it, never paste it into chat, and store it somewhere safe when export launches.</div>'
+    +'<div class="guardbox">For now you can copy your wallet address and receive funds, send, swap and trade as normal. Export to Phantom will open here once it is ready — Tokay will not fake a secure window before then.<br><br>Wallet address<br><b style="word-break:break-all">'+esc(wallet.address)+'</b></div>'
     +'<button class="btn primary block" onclick="copyText(\''+wallet.address+'\')">Copy wallet address</button>'
-    +'<div class="small">Key export opens in a secure window from your account provider. Tokay Agent never sees your private key.</div>');
+    +'<button class="btn ghost block" onclick="closeModal()">Close</button>');
 }
 
 /* ---------- Boot ---------- */
+applyTheme();
 if(user && wallet) renderApp(); else renderAuth();
 refreshMarkets();
 initPrivySession();
