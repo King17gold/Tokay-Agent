@@ -8,7 +8,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
 :root{--green:#00B14F;--deep:#009E4A;--mint:#E6F7EE;--dark:#0B2419;--panel:#FAF9F6;--panel2:#FFFDF7;--bg:#F1EFE8;--circle:#EDF4F0;--yellow:#FFC531;--red:#FF4D6D;--ink:#0B1F16;--muted:#43564B;--line:#D8D2C2;--shadow:0 16px 38px rgba(40,35,15,.16)}
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:16px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html{scroll-behavior:smooth;background:#F1EFE8}body{margin:0;overscroll-behavior-y:none;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:16px}
 button{font:inherit;cursor:pointer}input,select,textarea{font:inherit}img{max-width:100%}a{color:var(--deep);font-weight:800}
 .hidden{display:none!important}.green{color:var(--deep)}.red{color:#D92D20}.muted{color:var(--muted)}
 @keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
@@ -16,7 +16,7 @@ button{font:inherit;cursor:pointer}input,select,textarea{font:inherit}img{max-wi
 @keyframes draw{to{stroke-dashoffset:0}}
 @keyframes bounce{0%,100%{transform:translateY(0);opacity:.45}50%{transform:translateY(-4px);opacity:1}}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
-.rise{animation:up .55s both}.rise1{animation:up .55s .08s both}.rise2{animation:up .55s .16s both}.rise3{animation:up .55s .24s both}
+@keyframes pagein{from{transform:translateY(8px)}to{transform:none}}.rise{animation:pagein .3s ease both}.rise1{animation:pagein .3s .05s ease both}.rise2{animation:pagein .3s .1s ease both}.rise3{animation:pagein .3s .15s ease both}
 /* Logo */
 .logo{display:flex;gap:11px;align-items:center;font-weight:900;font-size:20px;letter-spacing:-.3px}
 .mark{width:46px;height:46px;border-radius:15px;background:var(--green);display:grid;place-items:center;flex:0 0 auto}
@@ -77,7 +77,7 @@ label{display:block;font-weight:900;font-size:13px;margin:14px 0 7px}
 .sidecard{margin-top:auto;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:13px;font-size:12px;line-height:1.55;color:#C9DCD0}
 .sidecard b{color:#fff;display:block;font-size:13px}
 .main{padding:24px;max-width:1180px;width:100%;margin:0 auto}
-.page{display:none}.page.on{display:block;animation:up .45s both}.page.noanim{animation:none;opacity:1}.msgrow.noanim{animation:none;opacity:1}
+.page{display:none}.page.on{display:block;animation:pagein .22s ease both}.page.noanim,.page.noanim .rise,.page.noanim .rise1,.page.noanim .rise2,.page.noanim .rise3{animation:none!important;opacity:1}.msgrow.noanim{animation:none;opacity:1}
 .toprow{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .toprow h1{margin:0;font-size:28px;letter-spacing:-.5px}.topsub{color:var(--muted);font-size:14px;font-weight:750;margin-top:4px;line-height:1.5}
 .iconbtn{width:44px;height:44px;border-radius:50%;background:var(--circle);display:grid;place-items:center;border:0;position:relative;flex:0 0 auto}
@@ -132,7 +132,7 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .balrefresh svg{transition:transform .3s}
 .balrefresh.spinning svg{animation:balspin .8s linear infinite}
 @keyframes balspin{to{transform:rotate(360deg)}}
-.balnote{cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.balnote{cursor:pointer;text-decoration:underline;text-underline-offset:3px}.balnote.plain{cursor:default;text-decoration:none}#pullRefresh{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translate(-50%,-64px);z-index:150;width:42px;height:42px;border-radius:50%;background:#FFFDF7;border:1.5px solid #D8D2C2;box-shadow:0 10px 24px rgba(40,35,15,.22);display:grid;place-items:center;opacity:0;pointer-events:none;transition:opacity .18s}#pullRefresh svg{width:20px;height:20px;stroke:var(--deep);fill:none;stroke-width:2.6;stroke-linecap:round}#pullRefresh.spin svg{animation:balspin .8s linear infinite}
 .homegrid{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;margin-top:14px}
 .darkchart{background:var(--dark);color:#fff;border-radius:24px;padding:18px}
 .darkchart small{color:#B9CFC1;font-weight:850}.darkchart .price{font-size:31px;font-weight:900}
@@ -598,7 +598,7 @@ function openNotifications(){
 function toggleBalanceHidden(ev){
   if(ev) ev.stopPropagation();
   balanceHidden=!balanceHidden; store.set("balanceHidden",balanceHidden);
-  if(currentPage==="home"||currentPage==="wallet") goPage(currentPage); else renderDynamic();
+  renderDynamic(); document.querySelectorAll("[data-hide-toggle]").forEach(b=>{ b.innerHTML=(balanceHidden?I.eye:I.eyeoff)+(balanceHidden?"Show":"Hide"); b.setAttribute("aria-label",balanceHidden?"Show balance":"Hide balance"); });
 }
 function openMore(){
   openModal(modalHead("More","Everything else in Tokay Agent")
@@ -652,7 +652,11 @@ async function rpc(method,params){
   throw lastErr||new Error("RPC unreachable");
 }
 function solAmount(){ return Number(holdings.SOL)||0; }
-function balanceNoteText(){
+function balanceNoteText(home){
+  if(home){ /* Home stays calm: refresh happens silently in background */
+    if(solAmount()>0||!walletLoaded) return "Solana mainnet";
+    return "No funds yet. Add funds to get started.";
+  }
   if(balanceRefreshing) return "Refreshing balance…";
   if(balanceError) return "Couldn't refresh — tap to retry";
   if(solAmount()>0) return "Solana mainnet";
@@ -694,7 +698,7 @@ async function refreshWalletBalances(force){
     if(prevKnown) notifyBalanceIncrease(prevKnown,next);
     checkIncomingTransactions();
     balance=totalBalance(); store.set("holdings",holdings); store.set("holdingsWallet",wallet.address); store.set("balance",balance); renderDynamic();
-    if(changed&&user&&(currentPage==="wallet"||currentPage==="home")&&!$("modalRoot").innerHTML) goPage(currentPage);
+    if(changed&&user&&currentPage==="wallet"&&!$("modalRoot").innerHTML) softRerender();
   }catch(e){ balanceError=true; /* keep last known balance, but say so honestly */ }
   balanceRefreshing=false; renderDynamic();
 }
@@ -719,7 +723,7 @@ function notifyReceived(title,sub,sig){
   activity.unshift({kind:"receive",title:title,sub:sub,amt:"",cls:"green",sig:sig||null});
   activity=activity.slice(0,50); saveAll(); updateNotifBadge();
   toast(title+(sub?" · "+sub:""),5000);
-  if(currentPage==="wallet"&&!$("modalRoot").innerHTML) goPage("wallet");
+  if(currentPage==="wallet"&&!$("modalRoot").innerHTML) softRerender();
 }
 function notifyBalanceIncrease(prev,next){
   /* Signature check below gives the precise tx; this is the fallback
@@ -787,7 +791,7 @@ async function checkIncomingTransactions(){
     rpcActivity=rows;
     store.set(seenKey,sigs.map(x=>x.signature).filter(Boolean).slice(0,50));
     saveAll(); updateNotifBadge();
-    if(currentPage==="wallet"&&!$("modalRoot").innerHTML) goPage("wallet");
+    if(currentPage==="wallet"&&!$("modalRoot").innerHTML) softRerender();
   }catch(e){ /* RPC unreachable: balance note already says so honestly */ }
   incomingChecking=false;
 }
@@ -1073,7 +1077,7 @@ function showTxSuccess(title,detail,signature,pending){
     +kv("Status",pending?'<span>Waiting for confirmation…</span>':'<span class="green">Confirmed ✓</span>')
     +kv("Transaction",'<a href="'+url+'" target="_blank" rel="noopener">View transaction ↗</a>')
     +'<div class="hashbox" style="margin-top:10px">'+esc(signature)+'</div>'
-    +'<button class="btn primary block" onclick="closeModal();if(currentPage===\'wallet\'||currentPage===\'home\')goPage(currentPage)">Done</button>');
+    +'<button class="btn primary block" onclick="closeModal();softRerender()">Done</button>');
 }
 function associatedTokenAddress(web3,owner,mint,tokenProgramId){
   const ataProgram=new web3.PublicKey(ATA_PROGRAM_ID);
@@ -1317,8 +1321,7 @@ async function refreshMarkets(){
       rows.forEach(r=>{ const t=TOKENS.find(x=>x.id===r.id); if(!t)return;
         t.price=r.current_price; t.change=r.price_change_percentage_24h!=null?r.price_change_percentage_24h:t.change; t.volume=r.total_volume||t.volume;
         t.image=r.image||t.image; t.spark=(r.sparkline_in_7d&&r.sparkline_in_7d.price)||null; });
-      const firstLive=!liveData; liveData=true; savePriceCache();
-      if(firstLive&&user&&$("main")&&!$("modalRoot").innerHTML&&["home","markets","wallet","bots"].includes(currentPage)) goPage(currentPage);
+      liveData=true; savePriceCache();
     }
   }catch(e){ /* prices stay as — until CoinGecko answers */ }
   try{ const fx=await cg("/exchange_rates");
@@ -1483,7 +1486,7 @@ async function loadServerProfile(addr){
   if(!sbConfigured()||!addr) return;
   try{
     const row=await sbProfileByWallet(addr);
-    if(row){ applyServerProfile(row); if(user&&wallet) renderApp(); }
+    if(row){ applyServerProfile(row); if(user&&wallet&&$("main")) softRerender(); else if(user&&wallet) renderApp(); }
   }catch(e){ toast("Could not load your synced profile. Using this device's copy."); }
   // Create/update the server row so this device's edits sync everywhere.
   syncProfileToSupabase(true);
@@ -1750,6 +1753,7 @@ async function logOut(){
 
 /* ---------- Shell ---------- */
 const NAV=[["home","Home"],["chat","Chat"],["bots","Bots"],["wallet","Wallet"],["markets","Markets"],["settings","Settings"]];
+let pageMounted={}, pageScroll={};
 function renderApp(){
   ensureWallet("email");
   $("app").innerHTML = '<div class="shell">'
@@ -1757,34 +1761,106 @@ function renderApp(){
     +'<nav class="nav">'+NAV.map(n=>'<button data-nav="'+n[0]+'" onclick="goPage(\''+n[0]+'\')"><span class="ncircle">'+I[n[0]]+'</span>'+n[1]+'</button>').join("")+'</nav>'
     +'<div class="sidecard"><b>Risk guard on</b>Max '+settings.maxLev+'x leverage · daily loss cap active · confirm before every trade</div></aside>'
     +'<main class="main" id="main"></main></div>'
-    +'<nav class="bottomnav">'+[["home","Home"],["chat","Chat"],["bots","Bots"],["wallet","Wallet"],["settings","Me"]].map(n=>'<button data-nav="'+n[0]+'" onclick="goPage(\''+n[0]+'\')">'+I[n[0]]+n[1]+'</button>').join("")+'</nav>';
-  goPage(currentPage||"home");
+    +'<nav class="bottomnav">'+[["home","Home"],["chat","Chat"],["bots","Bots"],["wallet","Wallet"],["settings","Me"]].map(n=>'<button data-nav="'+n[0]+'" onclick="goPage(\''+n[0]+'\')">'+I[n[0]]+n[1]+'</button>').join("")+'</nav>'
+    +'<div id="pullRefresh" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg></div>';
+  pageMounted={}; pageScroll={};
+  goPage(currentPage||"home",true);
+  initPullRefresh();
   refreshWalletBalances();
 }
-function goPage(page){
-  hideToast();
-  const oldLog=$("chatlog"); if(oldLog&&oldLog.innerHTML.trim()) chatHtml=oldLog.innerHTML;
-  currentPage=page;
-  document.querySelectorAll("[data-nav]").forEach(b=>b.classList.toggle("on",b.dataset.nav===page));
-  const main=$("main"); if(!main) return;
+function pageView(page){
   const views={home:viewHome,chat:viewChat,bots:viewBots,wallet:viewWallet,markets:viewMarkets,settings:viewSettings};
-  main.innerHTML='<section class="page on'+(page==="chat"?" noanim":"")+'">'+(views[page]?views[page]():"")+'</section>';
+  return views[page]?views[page]():"";
+}
+function initPage(page){
   if(page==="chat") initChat();
   if(page==="home") drawHomeChart(homeRange);
   if(page==="markets"){ drawMarketsHero(); loadDexTrending(); renderMarketList(); loadMarketCat(marketCat,false); }
   if(page==="wallet"){ loadWalletPnl(); checkIncomingTransactions(); }
   if(page==="bots") loadPublishers();
+}
+function goPage(page,force){
+  const main=$("main"); if(!main) return;
+  if(page===currentPage&&main.innerHTML&&!force){
+    /* Tapping the current tab/icon: no re-render, no blink, keep scroll.
+       Just silently refresh data in the background. */
+    renderDynamic();
+    if(page==="home"||page==="wallet") refreshWalletBalances();
+    if(page==="markets") refreshMarkets();
+    return;
+  }
+  hideToast();
+  const oldLog=$("chatlog"); if(oldLog&&oldLog.innerHTML.trim()) chatHtml=oldLog.innerHTML;
+  if(currentPage) pageScroll[currentPage]=window.scrollY;
+  currentPage=page;
+  document.querySelectorAll("[data-nav]").forEach(b=>b.classList.toggle("on",b.dataset.nav===page));
+  const firstMount=!pageMounted[page];
+  main.innerHTML='<section class="page on'+(firstMount&&page!=="chat"?"":" noanim")+'">'+pageView(page)+'</section>';
+  pageMounted[page]=true;
+  initPage(page);
   if(page==="home"||page==="wallet") refreshWalletBalances();
   renderDynamic();
-  window.scrollTo({top:0});
+  window.scrollTo({top:pageScroll[page]||0,behavior:"instant"});
+}
+/* Re-render current page content in place (assets/activity/profile):
+   preserves scroll, no entrance animation, no blink. */
+function softRerender(){
+  const main=$("main"); if(!main||!currentPage) return;
+  const y=window.scrollY;
+  const oldLog=$("chatlog"); if(oldLog&&oldLog.innerHTML.trim()) chatHtml=oldLog.innerHTML;
+  main.innerHTML='<section class="page on noanim">'+pageView(currentPage)+'</section>';
+  if(currentPage==="home") drawHomeChart(homeRange);
+  if(currentPage==="markets"){ drawMarketsHero(); renderMarketList(); }
+  if(currentPage==="wallet") loadWalletPnl();
+  renderDynamic();
+  window.scrollTo({top:y,behavior:"instant"});
+}
+/* Pull-to-refresh (Home + Wallet): pull down at the very top. */
+let pullInit=false;
+function initPullRefresh(){
+  if(pullInit) return; pullInit=true;
+  let startY=null,pull=0,refreshing=false;
+  const ind=()=>$("pullRefresh");
+  function setInd(dy,spin){
+    const el=ind(); if(!el) return;
+    el.classList.toggle("spin",!!spin);
+    el.style.opacity=dy>8||spin?"1":"0";
+    el.style.transform="translate(-50%,"+Math.min(dy,64)+"px) rotate("+Math.min(dy*2.2,180)+"deg)";
+    if(spin) el.style.transform="translate(-50%,52px)";
+  }
+  document.addEventListener("touchstart",e=>{
+    if(refreshing||$("modalRoot").innerHTML) return;
+    if(!["home","wallet"].includes(currentPage)) return;
+    if(window.scrollY>2) return;
+    startY=e.touches[0].clientY; pull=0;
+  },{passive:true});
+  document.addEventListener("touchmove",e=>{
+    if(startY==null||refreshing) return;
+    const dy=e.touches[0].clientY-startY;
+    if(dy<=0){ pull=0; setInd(0); return; }
+    if(window.scrollY>2){ startY=null; setInd(0); return; }
+    pull=dy*0.45; /* resistance, native feel */
+    setInd(pull);
+    if(pull>6&&e.cancelable) e.preventDefault();
+  },{passive:false});
+  document.addEventListener("touchend",async()=>{
+    if(startY==null) return;
+    const go=pull>=52; startY=null;
+    if(!go){ pull=0; setInd(0); return; }
+    refreshing=true; setInd(64,true);
+    try{ await Promise.allSettled([refreshWalletBalances(true),refreshMarkets()]); }catch(e){}
+    refreshing=false; pull=0; setInd(0);
+    if(currentPage==="wallet") softRerender(); else renderDynamic();
+  },{passive:true});
 }
 function renderDynamic(){
   document.querySelectorAll("[data-price]").forEach(el=>{ const t=tokenBy(el.dataset.price);
-    el.innerHTML=(t.price==null?"—":fmtPrice(t.price)+' <span class="'+(t.change>=0?"up":"")+'" style="'+(t.change<0?"color:#FF8FA3":"")+'">'+pct(t.change)+'</span>'); });
+    const v=(t.price==null?"—":fmtPrice(t.price)+' <span class="'+(t.change>=0?"up":"")+'" style="'+(t.change<0?"color:#FF8FA3":"")+'">'+pct(t.change)+'</span>');
+    if(el.dataset.v!==v){ el.dataset.v=v; el.innerHTML=v; } });
   document.querySelectorAll("[data-price-only]").forEach(el=>{ const t=tokenBy(el.dataset.priceOnly);
     el.textContent=t.price==null?"—":fmtPrice(t.price); });
-  balance=totalBalance(); document.querySelectorAll("[data-balance]").forEach(el=>{ el.textContent=balanceHidden?"••••••":fmtUsd(balance); });
-  document.querySelectorAll("[data-balance-note]").forEach(el=>{ el.textContent=balanceNoteText(); });
+  balance=totalBalance(); document.querySelectorAll("[data-balance]").forEach(el=>{ const v=balanceHidden?"••••••":fmtUsd(balance); if(el.textContent!==v) el.textContent=v; });
+  document.querySelectorAll("[data-balance-note]").forEach(el=>{ const v=balanceNoteText(el.dataset.balanceNote==="home"); if(el.textContent!==v) el.textContent=v; });
   document.querySelectorAll(".balrefresh").forEach(el=>{ el.classList.toggle("spinning",balanceRefreshing); });
   document.querySelectorAll("[data-live]").forEach(el=>{ el.textContent=liveData?"● Live CoinGecko data":"● Prices may be delayed"; });
 }
@@ -1851,11 +1927,10 @@ function viewHome(){
     +'<button class="askpill" onclick="goPage(\'chat\')"><span class="ic">'+I.search+'</span><span>Ask anything… chart, trade, send</span><span class="ailabel">AI</span></button>'
     +'<div class="balancecard rise tappable" onclick="goPage(\'wallet\')" role="button" aria-label="Open wallet"><div><small>Available wallet</small>'
     +'<div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(balance))+'</div>'
-    +'<p class="balnote" data-balance-note onclick="event.stopPropagation();manualRefreshBalance(event)">'+balanceNoteText()+'</p>'
-    +'<div class="balancetools"><button onclick="toggleBalanceHidden(event)" aria-label="'+(balanceHidden?"Show balance":"Hide balance")+'">'
+    +'<p class="balnote plain" data-balance-note="home">'+balanceNoteText(true)+'</p>'
+    +'<div class="balancetools"><button data-hide-toggle onclick="toggleBalanceHidden(event)" aria-label="'+(balanceHidden?"Show balance":"Hide balance")+'">'
     +(balanceHidden?I.eye:I.eyeoff)+(balanceHidden?"Show":"Hide")+'</button>'
-    +'<button onclick="event.stopPropagation();copyText(\''+wallet.address+'\')" aria-label="Copy wallet address">'+I.copy+'Copy address</button>'
-    +'<button class="balrefresh" onclick="manualRefreshBalance(event)" aria-label="Refresh balance"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>Refresh</button></div></div>'
+    +'<button onclick="event.stopPropagation();copyText(\''+wallet.address+'\')" aria-label="Copy wallet address">'+I.copy+'Copy address</button></div></div>'
     +'<button class="addfunds" onclick="event.stopPropagation();openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button></div>'
     +'<div class="homegrid"><div class="darkchart rise1 tappable" onclick="goPage(\'markets\');openTrade(\'SOL\')" role="button" aria-label="Trade SOL">'
     +'<small>SOL / USD · LIVE CHART</small>'
@@ -1891,11 +1966,12 @@ async function drawHomeChart(days){
   }catch(e){ pts=null; }
   const el=$("homeChart"), ch=$("homeChange");
   if(pts&&pts.length>1){
-    if(el) el.innerHTML=sparkSvg(pts,560,110,"bigchart");
+    const key=days+":"+pts.length+":"+pts[pts.length-1];
+    if(el&&el.dataset.chartKey!==key){ el.dataset.chartKey=key; el.innerHTML=sparkSvg(pts,560,110,"bigchart"); }
     const change=(pts[pts.length-1]/pts[0]-1)*100;
     if(ch){ ch.textContent=pct(change); ch.className=change>=0?"up":""; ch.style.color=change<0?"#FF8FA3":""; }
   }else{
-    if(el) el.innerHTML=sparkSvg(fallbackSpark(sol),560,110,"bigchart");
+    if(el&&!el.innerHTML) el.innerHTML=sparkSvg(fallbackSpark(sol),560,110,"bigchart");
     if(ch){ ch.textContent="—"; ch.className=""; ch.style.color=""; }
   }
   renderDynamic();
@@ -1926,7 +2002,7 @@ function initChat(){
   if(log&&!log.innerHTML.trim()){ log.innerHTML=chatWelcomeHtml(); }
   if(log) chatHtml=log.innerHTML;
 }
-function newChat(){ chatStarted=false; chatHtml=""; goPage("chat"); }
+function newChat(){ chatStarted=false; chatHtml=""; goPage("chat",true); }
 function askChip(el){ document.querySelectorAll(".chips .chip").forEach(c=>c.classList.remove("on")); el.classList.add("on"); sendChat(el.textContent.trim()); }
 function voiceInput(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -2207,7 +2283,7 @@ async function loadPublishers(force){
     publishersLoaded=true; publishersError=false;
   }catch(e){ publishersError=true; }
   publishersLoading=false;
-  if(currentPage==="bots") goPage("bots");
+  if(currentPage==="bots") softRerender();
   return PUBLISHERS;
 }
 function tradeWhen(iso){
@@ -2246,7 +2322,7 @@ function viewBots(){
       :'<p class="hint">Nothing copied yet. When you copy a trader, your max risk, daily loss cap and pause button show here.</p>')
     +'</div>';
 }
-function setBotsCat(c){ botsCategory=c; goPage("bots"); }
+function setBotsCat(c){ botsCategory=c; softRerender(); }
 function pubCard(p,i){
   const l=p.latest||{};
   return '<div class="pubcard rise"><div class="pubhead"><div class="rank">#'+(i+1)+'</div>'
@@ -2286,9 +2362,9 @@ function confirmCopy(id){
   saveAll(); closeModal();
   const p=PUBLISHERS.find(x=>x.id===id);
   toast("Copy limits saved for "+(p?p.name:"trader")+". Automatic copying is not live yet — nothing will be traded.",5000);
-  if(currentPage==="bots") goPage("bots");
+  if(currentPage==="bots") softRerender();
 }
-function stopCopy(id){ copied=copied.filter(x=>x!==id); saveAll(); toast("Copying paused."); goPage("bots"); }
+function stopCopy(id){ copied=copied.filter(x=>x!==id); saveAll(); toast("Copying paused."); softRerender(); }
 function askAboutPublisher(id){
   const p=PUBLISHERS.find(x=>x.id===id); if(!p) return;
   goPage("chat");
@@ -2309,7 +2385,7 @@ function viewPublisher(id){
   const p=PUBLISHERS.find(x=>x.id===id); if(!p) return;
   currentPage="bots";
   document.querySelectorAll("[data-nav]").forEach(b=>b.classList.toggle("on",b.dataset.nav==="bots"));
-  $("main").innerHTML='<section class="page on"><button class="backlink" onclick="goPage(\'bots\')">← Back to Bots</button>'
+  $("main").innerHTML='<section class="page on noanim"><button class="backlink" onclick="goPage(\'bots\')">← Back to Bots</button>'
     +'<div class="profilehead"><div class="avatar" style="width:72px;height:72px;background:'+p.color+';font-size:28px;border:4px solid var(--circle)">'+esc(p.initial)+'</div>'
     +'<div><h2>'+esc(p.name)+'</h2>'
     +'<p>'+(p.bio?esc(p.bio)+"<br>":"")+(p.paymentId?"@"+esc(p.paymentId)+" · ":"")+'wallet '+esc(shortAddr(p.wallet))+'</p>'
@@ -2340,7 +2416,7 @@ function viewTx(pubId,idx){
   const sym=String(r.token||"").toUpperCase();
   const t=TOKENS.find(x=>x.symbol===sym)||{symbol:sym||"?",name:sym,color:"#0B7A3E",image:""};
   const sig=r.tx_signature||"";
-  $("main").innerHTML='<section class="page on"><button class="backlink" onclick="viewPublisher(\''+p.id+'\')">← Back to '+esc(p.name)+'</button>'
+  $("main").innerHTML='<section class="page on noanim"><button class="backlink" onclick="viewPublisher(\''+p.id+'\')">← Back to '+esc(p.name)+'</button>'
     +'<div class="txhero">'+tokenLogo(t,64)+'<div><h2>'+esc(r.side||"Trade")+' '+esc(sym)+(r.leverage?' · '+esc(r.leverage)+'x':"")+'</h2><p>'+esc(t.name||sym)+' · published '+tradeWhen(r.created_at)+'</p>'
     +'<span class="verified" style="background:rgba(53,224,127,.16);color:#35E07F;margin-top:9px;display:inline-block">'+esc(String(r.status||"open").toUpperCase())+'</span></div></div>'
     +'<div class="cols"><div class="panel"><h3>Trade details</h3>'
@@ -2376,7 +2452,7 @@ function viewWallet(){
   return '<div class="toprow"><div><h1>Wallet</h1><div class="topsub">Solana mainnet · '+esc(displayName())+'’s wallet</div></div>'
     +'<span class="verified" style="margin-left:auto;padding:10px 15px;font-size:13px">● Wallet connected</span></div>'
     +'<div class="balancecard" style="margin-top:16px"><div><small>Available balance</small><div class="amt" data-balance>'+fmtUsd(balance)+'</div>'
-    +'<p class="balnote" data-balance-note onclick="manualRefreshBalance(event)">'+balanceNoteText()+'</p>'
+    +'<p class="balnote" data-balance-note="wallet" onclick="manualRefreshBalance(event)">'+balanceNoteText()+'</p>'
     +'<div class="balancetools"><button class="balrefresh" onclick="manualRefreshBalance(event)" aria-label="Refresh balance"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>Refresh balance</button></div></div>'
     +'<button class="addfunds" onclick="openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button></div>'
     +'<div class="actions4">'
@@ -2587,7 +2663,7 @@ function startAddPoll(){
       const recent=activity.some(a=>a.kind==="receive"&&a.ts&&Date.now()-a.ts<120000);
       if(!recent) notifyReceived("Received "+fmtAmt(got)+" SOL","Solana mainnet",null);
       else toast("Received "+fmtAmt(got)+" SOL — balance updated",6000);
-      if(user&&(currentPage==="wallet"||currentPage==="home")) goPage(currentPage);
+      if(user&&currentPage==="wallet") softRerender(); else renderDynamic();
     }
   },10000);
 }
@@ -3239,7 +3315,7 @@ function updateSetting(key,value){
   if(key==="maxLev"||key==="riskPct"||key==="dailyCap") renderAppKeepPage();
 }
 function toggleSetting(key,el){ settings[key]=!settings[key]; saveAll(); el.classList.toggle("on",settings[key]); toast("Settings saved."); queueProfileSync(); }
-function renderAppKeepPage(){ const p=currentPage; renderApp(); goPage(p==="settings"?"settings":p); }
+function renderAppKeepPage(){ const sc=document.querySelector(".sidecard"); if(sc) sc.innerHTML="<b>Risk guard on</b>Max "+settings.maxLev+"x leverage · daily loss cap active · confirm before every trade"; }
 function viewSettings(){
   const initial=displayName()[0].toUpperCase();
   return '<h1 style="margin:0;font-size:28px">Settings</h1><div class="topsub" style="margin-bottom:16px">Your profile, wallet, risk rules and agent — all in one place.</div>'
@@ -3308,7 +3384,7 @@ function doLinkX(){
   if(!h){ toast("Enter your X handle."); return; }
   settings.xLinked=true; user.x=h.startsWith("@")?h:"@"+h; saveAll(); queueProfileSync(); closeModal();
   toast("X account linked. It now shows on your publisher profile.");
-  goPage("settings");
+  softRerender();
 }
 function linkEmail(){
   openModal(modalHead("Link email","Secure your account and recover access anytime.")
@@ -3318,7 +3394,7 @@ function linkEmail(){
 function doLinkEmail(){
   const email=(($("linkEmailField")||{}).value||"").trim();
   if(!validEmail(email)){ toast("Enter a valid email address."); return; }
-  user.email=email; saveAll(); closeModal(); toast("Email linked: "+email); goPage("settings");
+  user.email=email; saveAll(); closeModal(); toast("Email linked: "+email); softRerender();
 }
 function editProfile(){
   openModal(modalHead("Edit profile","This shows on Bots when you publish a trade. Your username is your payment ID — people pay you with @"+esc(username())+".")
@@ -3345,10 +3421,10 @@ async function saveProfile(){
     user.name=($("epName").value||displayName()).trim();
     user.username=paymentId;
     user.nickname=$("epNick").value.trim(); user.bio=$("epBio").value.trim();
-    saveAll(); closeModal(); goPage("settings");
+    saveAll(); closeModal(); softRerender();
     const synced=await syncProfileToSupabase(false);
     toast(synced?"Profile saved and synced. Your payment ID is @"+paymentId:"Profile saved on this device.");
-    goPage("settings");
+    softRerender();
   }finally{ const b=$("epSave"); if(b) b.disabled=false; }
 }
 function exportWallet(){
