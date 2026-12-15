@@ -61,6 +61,12 @@ label{display:block;font-weight:900;font-size:13px;margin:14px 0 7px}
 .codeboxes{display:flex;gap:8px;margin-top:14px;width:100%;max-width:100%}.codeboxes input{flex:1 1 0;width:0;min-width:0;max-width:calc((100% - 40px)/6);box-sizing:border-box;background:#F3EFE3;border:1.5px solid var(--line);border-radius:14px;padding:14px 0;text-align:center;font-weight:900;font-size:19px;outline:none}
 .codeboxes input:focus{border-color:var(--green)}
 .small{color:#68776D;font-size:12px;line-height:1.55;font-weight:700;margin-top:15px;text-align:center}
+.payment-id-status{color:#68776D;font-size:12px;line-height:1.45;font-weight:800;margin-top:8px;min-height:17px;text-align:left}
+.payment-id-status[data-state="available"],.payment-id-status[data-state="own"]{color:#087A3B}
+.payment-id-status[data-state="taken"],.payment-id-status[data-state="invalid"],.payment-id-status[data-state="error"]{color:#C62828}
+.payment-id-status button{background:none;border:0;color:inherit;font:inherit;padding:0;text-decoration:underline;cursor:pointer}
+.field[aria-invalid="true"]{border-color:#C62828}
+.field[aria-invalid="true"]:focus{border-color:#C62828;box-shadow:0 0 0 4px rgba(198,40,40,.13)}
 .switchline{text-align:center;font-weight:850;font-size:14px;margin-top:15px}.switchline button{background:none;border:0;color:var(--deep);font-weight:900;padding:0}
 .terms{display:flex;gap:10px;margin-top:15px;color:var(--muted);font-size:13px;font-weight:700;line-height:1.5;align-items:flex-start}
 .terms input{width:21px;height:21px;accent-color:var(--green);flex:0 0 auto;margin-top:1px}
@@ -4290,27 +4296,111 @@ function doLinkEmail(){
   if(!validEmail(email)){ toast("Enter a valid email address."); return; }
   user.email=email; saveAll(); closeModal(); toast("Email linked: "+email); softRerender();
 }
+let epPaymentIdTimer=null, epPaymentIdSeq=0, epPaymentIdCheckedId="", epPaymentIdState="own";
+function normalizedPaymentId(value){
+  return String(value||"").trim().toLowerCase().replace(/^@/,"");
+}
+function setPaymentIdStatus(state,message,retry){
+  epPaymentIdState=state;
+  const input=$("epUser"), status=$("epUserStatus"), btn=$("epSave");
+  if(status){
+    status.dataset.state=state;
+    if(retry) status.innerHTML=esc(message)+' <button type="button" onclick="paymentIdChanged()">Retry</button>';
+    else status.textContent=message;
+  }
+  if(input) input.setAttribute("aria-invalid",state==="taken"||state==="invalid"||state==="error"?"true":"false");
+  if(btn) btn.disabled=!(state==="own"||state==="available");
+}
+function paymentIdChanged(){
+  clearTimeout(epPaymentIdTimer);
+  const seq=++epPaymentIdSeq;
+  const paymentId=normalizedPaymentId(($("epUser")||{}).value);
+  epPaymentIdCheckedId="";
+
+  if(!/^[a-z0-9_]{3,24}$/.test(paymentId)){
+    setPaymentIdStatus("invalid","Invalid payment ID. Use 3-24 letters, numbers or underscore.");
+    return;
+  }
+  if(paymentId===normalizedPaymentId(username())){
+    epPaymentIdCheckedId=paymentId;
+    setPaymentIdStatus("own","This is your ID");
+    return;
+  }
+  if(!sbConfigured()){
+    setPaymentIdStatus("error","Could not check availability right now.",true);
+    return;
+  }
+
+  setPaymentIdStatus("checking","Checking availability…");
+  epPaymentIdTimer=setTimeout(async()=>{
+    if(seq!==epPaymentIdSeq||paymentId!==normalizedPaymentId(($("epUser")||{}).value)) return;
+    try{
+      const row=await Promise.race([
+        sbProfileByPaymentId(paymentId),
+        new Promise((_,reject)=>setTimeout(()=>reject(new Error("Payment ID lookup timed out")),10000))
+      ]);
+      if(seq!==epPaymentIdSeq||paymentId!==normalizedPaymentId(($("epUser")||{}).value)) return;
+      epPaymentIdCheckedId=paymentId;
+      if(!row) setPaymentIdStatus("available","Available — @"+paymentId+" can be used.");
+      else if(wallet&&row.wallet_address===wallet.address) setPaymentIdStatus("own","This is your ID");
+      else setPaymentIdStatus("taken","Taken — @"+paymentId+" is already in use.");
+    }catch(e){
+      if(seq!==epPaymentIdSeq||paymentId!==normalizedPaymentId(($("epUser")||{}).value)) return;
+      setPaymentIdStatus("error","Could not check availability. Check your connection.",true);
+    }
+  },450);
+}
 function editProfile(){
+  clearTimeout(epPaymentIdTimer);
+  epPaymentIdSeq++;
+  epPaymentIdCheckedId="";
+  epPaymentIdState="checking";
   openModal(modalHead("Edit profile","This shows on Bots when you publish a trade. Your username is your payment ID — people pay you with @"+esc(username())+".")
     +'<label>Name</label><input class="field" id="epName" value="'+esc(displayName())+'">'
-    +'<label>Payment ID (username)</label><input class="field" id="epUser" value="@'+esc(username())+'" autocapitalize="off" spellcheck="false">'
-    +'<div class="small" style="text-align:left">3-24 characters: lowercase letters, numbers or underscore. This syncs to your account on every device.</div>'
+    +'<label>Payment ID (username)</label><input class="field" id="epUser" value="@'+esc(username())+'" autocapitalize="off" autocomplete="off" spellcheck="false" aria-describedby="epUserStatus" oninput="paymentIdChanged()">'
+    +'<div class="payment-id-status" id="epUserStatus" data-state="checking" aria-live="polite"></div>'
+    +'<div class="small" style="text-align:left;margin-top:4px">3-24 characters: lowercase letters, numbers or underscore. This syncs to your account on every device.</div>'
     +'<label>Nickname</label><input class="field" id="epNick" placeholder="Nickname (optional)" value="'+esc((user&&user.nickname)||"")+'">'
     +'<label>Bio</label><input class="field" id="epBio" placeholder="Short bio" value="'+esc((user&&user.bio)||"")+'">'
-    +'<button class="btn primary block" id="epSave" onclick="saveProfile()">Save profile</button>');
+    +'<button class="btn primary block" id="epSave" onclick="saveProfile()" disabled>Save profile</button>');
+  paymentIdChanged();
 }
 async function saveProfile(){
-  const paymentId=($("epUser").value||"").trim().toLowerCase().replace(/^@/,"");
+  const paymentId=normalizedPaymentId(($("epUser")||{}).value);
   if(!/^[a-z0-9_]{3,24}$/.test(paymentId)){
+    setPaymentIdStatus("invalid","Invalid payment ID. Use 3-24 letters, numbers or underscore.");
     toast("Payment ID must be 3-24 characters: lowercase letters, numbers or underscore."); return;
+  }
+  const changed=paymentId!==normalizedPaymentId(username());
+  if(changed&&epPaymentIdCheckedId!==paymentId){
+    toast("Wait for the payment ID availability check to finish."); return;
+  }
+  if(changed&&epPaymentIdState!=="available"&&epPaymentIdState!=="own"){
+    toast(epPaymentIdState==="taken"?"That payment ID is taken. Try another one.":"Check the payment ID availability before saving.");
+    return;
   }
   const btn=$("epSave"); if(btn) btn.disabled=true;
   try{
-    if(sbConfigured()&&paymentId!==username()){
-      const taken=await sbProfileByPaymentId(paymentId).catch(()=>null);
-      if(taken&&taken.wallet_address!==wallet.address){
+    if(changed){
+      if(!sbConfigured()){
+        setPaymentIdStatus("error","Could not check availability right now.",true);
+        toast("Could not check that payment ID right now."); return;
+      }
+      let taken;
+      try{ taken=await sbProfileByPaymentId(paymentId); }
+      catch(e){
+        epPaymentIdCheckedId="";
+        setPaymentIdStatus("error","Could not check availability. Check your connection.",true);
+        toast("Could not check that payment ID right now."); return;
+      }
+      if(paymentId!==normalizedPaymentId(($("epUser")||{}).value)) return;
+      epPaymentIdCheckedId=paymentId;
+      if(taken&&(!wallet||taken.wallet_address!==wallet.address)){
+        setPaymentIdStatus("taken","Taken — @"+paymentId+" is already in use.");
         toast("That payment ID is taken. Try another one."); return;
       }
+      setPaymentIdStatus(taken?"own":"available",taken?"This is your ID":"Available — @"+paymentId+" can be used.");
+      if(btn) btn.disabled=true;
     }
     user.name=($("epName").value||displayName()).trim();
     user.username=paymentId;
@@ -4319,7 +4409,10 @@ async function saveProfile(){
     const synced=await syncProfileToSupabase(false);
     toast(synced?"Profile saved and synced. Your payment ID is @"+paymentId:"Profile saved on this device.");
     softRerender();
-  }finally{ const b=$("epSave"); if(b) b.disabled=false; }
+  }finally{
+    const b=$("epSave");
+    if(b) b.disabled=!(epPaymentIdState==="own"||epPaymentIdState==="available");
+  }
 }
 function exportWallet(){
   openModal(modalHead("Export wallet","Move your wallet to Phantom or another Solana wallet.")
