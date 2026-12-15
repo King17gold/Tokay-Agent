@@ -470,27 +470,9 @@ function tokenLogo(t,size){
   const glyph = t.symbol==="USDC"?"$":t.symbol==="BTC"?"₿":t.symbol[0];
   return '<div class="tlogo" style="background:'+t.color+(size?';width:'+size+'px;height:'+size+'px':'')+'">'+glyph+'</div>';
 }
-const PUBLISHERS = [
-  {id:"james",rank:1,name:"James",initial:"J",color:"#7C5CFC",verified:true,x:"@jamesonsol",style:"SOL breakout trader",copiers:2418,last:"last trade 2h ago",token:"SOL",win:68,profit:38.4,trades:124,dd:-9.2,
-   open:{token:"SOL",side:"Long",lev:5,entry:100,tp:108,sl:97,when:"opened 2h ago",pnl:4.1},
-   history:[{token:"SOL",side:"Long",lev:5,when:"Closed yesterday · TP hit",pnl:18.2,usd:182.40,entry:92,exit:108,size:1000,tp:108,sl:89.3,fees:2.41},
-            {token:"SOL",side:"Short",lev:3,when:"Closed 2 days ago · SL hit",pnl:-3.0,usd:-30.00,entry:96.8,exit:99.7,size:1000,tp:89.1,sl:99.7,fees:1.92},
-            {token:"JUP",side:"Long",lev:3,when:"Closed 3 days ago · TP hit",pnl:11.6,usd:116.00,entry:0.77,exit:0.86,size:1000,tp:0.86,sl:0.75,fees:1.64}]},
-  {id:"ada",rank:2,name:"Ada",initial:"A",color:"#FF7A59",verified:true,x:"@ada_trades",style:"Memecoin momentum",copiers:1864,last:"last trade 26m ago",token:"BONK",win:61,profit:72.9,trades:89,dd:-24.6,
-   open:{token:"BONK",side:"Long",lev:3,entry:0.000038,tp:0.000046,sl:0.000035,when:"opened 26m ago",pnl:5.3},
-   history:[{token:"BONK",side:"Long",lev:3,when:"Closed today · TP hit",pnl:31.0,usd:310.00,entry:0.000030,exit:0.000040,size:1000,tp:0.000040,sl:0.000028,fees:2.10},
-            {token:"WIF",side:"Long",lev:2,when:"Closed yesterday · TP hit",pnl:14.8,usd:148.00,entry:1.87,exit:2.14,size:1000,tp:2.14,sl:1.80,fees:1.55}]},
-  {id:"tunde",rank:3,name:"Tunde",initial:"T",color:"#009E8A",verified:false,x:"",style:"Range trader",copiers:967,last:"last trade yesterday",token:"SOL",win:59,profit:19.3,trades:210,dd:-7.8,
-   open:{token:"SOL",side:"Long",lev:2,entry:98,tp:103.8,sl:95.7,when:"opened yesterday",pnl:2.0},
-   history:[{token:"SOL",side:"Long",lev:2,when:"Closed 2 days ago · TP hit",pnl:6.4,usd:64.00,entry:94.1,exit:100,size:1000,tp:100,sl:91.2,fees:1.31},
-            {token:"RAY",side:"Long",lev:2,when:"Closed 4 days ago · SL hit",pnl:-2.2,usd:-22.00,entry:4.72,exit:4.62,size:1000,tp:5.10,sl:4.62,fees:1.12}]}
-];
-
-function scaledTrade(h){ const t=tokenBy(h.token),k=(t.price||t.base)/(t.base||t.price||1);
-  return Object.assign({},h,{entry:h.entry*k,exit:h.exit*k,tp:h.tp*k,sl:h.sl*k}); }
-function scaledOpen(o){ const t=tokenBy(o.token),dir=o.side==="Short"?-1:1;
-  const entry=(t.price||t.base)/(1+dir*(o.pnl/100));
-  return Object.assign({},o,{entry:entry,tp:entry*(o.tp/o.entry),sl:entry*(o.sl/o.entry),pnl:Math.round(o.pnl*o.lev*10)/10}); }
+/* Publishers are loaded live from Supabase published_trades (see Bots).
+   No seeded traders: if nobody has published, Bots says so honestly. */
+let PUBLISHERS=[];
 /* ---------- State ---------- */
 const DEFAULT_SETTINGS = {maxLev:5,riskPct:1,dailyCap:50,confirmTrade:true,confirmSend:true,publishDefault:false,
   copyMax:100,copyStop:15,currency:"NGN",owomintAccept:"Any token",explain:"Simple",briefing:true,alerts:true,copyAlerts:true,
@@ -518,6 +500,7 @@ if(store.get("stateVersion",0)!==2){
 }
 let copied = store.get("copied",[]);
 let liveData = false;
+let ngnPerUsd = store.get("ngnPerUsd",1550);
 let currentPage = "home";
 let authMode = "login";
 let pendingEmail = "";
@@ -620,7 +603,7 @@ function solAmount(){ return Number(holdings.SOL)||0; }
 function balanceNoteText(){
   if(balanceRefreshing) return "Refreshing balance…";
   if(balanceError) return "Couldn't refresh — tap to retry";
-  if(solAmount()>0) return solAmount().toFixed(4)+" SOL · Solana mainnet";
+  if(solAmount()>0) return "Solana mainnet";
   return walletLoaded?"No funds yet. Add funds to get started.":"Loading balance…";
 }
 async function manualRefreshBalance(ev){
@@ -653,13 +636,109 @@ async function refreshWalletBalances(force){
       }catch(e){ /* one token program failing should not hide the rest */ }
     }
     const changed=JSON.stringify(next)!==JSON.stringify(holdings)||JSON.stringify(unknown)!==JSON.stringify(unknownHoldings);
+    const prevKnown=store.get("lastKnownHoldings:"+wallet.address,null);
     holdings=next; unknownHoldings=unknown; walletLoaded=true; balanceError=false; balanceUpdatedAt=Date.now();
+    store.set("lastKnownHoldings:"+wallet.address,next);
+    if(prevKnown) notifyBalanceIncrease(prevKnown,next);
+    checkIncomingTransactions();
     balance=totalBalance(); store.set("holdings",holdings); store.set("holdingsWallet",wallet.address); store.set("balance",balance); renderDynamic();
     if(changed&&user&&(currentPage==="wallet"||currentPage==="home")&&!$("modalRoot").innerHTML) goPage(currentPage);
   }catch(e){ balanceError=true; /* keep last known balance, but say so honestly */ }
   balanceRefreshing=false; renderDynamic();
 }
 
+/* ---------- Receive notifications + onchain activity (Solana RPC) ----------
+   Baseline first: existing signatures/holdings are recorded silently.
+   After that, a new incoming transaction (positive SOL/token delta for
+   this wallet, not one of our own sends) creates a notification + toast
+   with a Solscan View transaction link. Notified signatures persist. */
+let incomingChecking=false, incomingLastCheck=0, rpcActivity=[];
+function fmtAmt(n){ return Number(n).toLocaleString(undefined,{maximumFractionDigits:6}); }
+function updateNotifBadge(){
+  const n=unreadCount();
+  document.querySelectorAll("[data-notif-badge]").forEach(el=>{ if(n) el.textContent=n; else el.remove(); });
+  if(n&&!document.querySelector("[data-notif-badge]")){
+    const bell=document.querySelector('button[aria-label="Notifications"]');
+    if(bell) bell.insertAdjacentHTML("beforeend",'<span class="badge-dot" data-notif-badge>'+n+'</span>');
+  }
+}
+function notifyReceived(title,sub,sig){
+  if(sig&&activity.some(a=>a.sig===sig)) return;
+  activity.unshift({kind:"receive",title:title,sub:sub,amt:"",cls:"green",sig:sig||null});
+  activity=activity.slice(0,50); saveAll(); updateNotifBadge();
+  toast(title+(sub?" · "+sub:""),5000);
+  if(currentPage==="wallet"&&!$("modalRoot").innerHTML) goPage("wallet");
+}
+function notifyBalanceIncrease(prev,next){
+  /* Signature check below gives the precise tx; this is the fallback
+     signal if getTransaction is unavailable. It only fires when no
+     receive was recorded in the last 2 minutes, to avoid duplicates. */
+  const recentReceive=activity.some(a=>a.kind==="receive"&&a.ts&&Date.now()-a.ts<120000);
+  if(recentReceive) return;
+  Object.keys(next).forEach(sym=>{
+    const diff=(Number(next[sym])||0)-(Number(prev[sym])||0);
+    if(diff>0.000001) setTimeout(()=>{
+      if(!activity.some(a=>a.kind==="receive"&&a.ts&&Date.now()-a.ts<120000))
+        notifyReceived("Received "+fmtAmt(diff)+" "+sym,"Solana mainnet",null);
+    },4000);
+  });
+}
+async function checkIncomingTransactions(){
+  if(!wallet||!wallet.address||incomingChecking) return;
+  if(Date.now()-incomingLastCheck<20000) return;
+  incomingChecking=true; incomingLastCheck=Date.now();
+  const addr=wallet.address;
+  try{
+    const sigs=await rpc("getSignaturesForAddress",[addr,{limit:10,commitment:"confirmed"}]);
+    if(!Array.isArray(sigs)) return;
+    const seenKey="notifiedSigs:"+addr;
+    const seen=store.get(seenKey,null);
+    const ownSigs=new Set(activity.map(a=>a.sig).filter(Boolean));
+    const rows=[];
+    for(const info of sigs){
+      if(!info||!info.signature||info.err) continue;
+      let deltaSol=null, tokenDelta=null;
+      try{
+        const tx=await rpc("getTransaction",[info.signature,{encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0}]);
+        const keys=tx&&tx.transaction&&tx.transaction.message&&tx.transaction.message.accountKeys;
+        const meta=tx&&tx.meta;
+        if(keys&&meta){
+          const idx=keys.findIndex(k=>(k.pubkey||k)===addr);
+          if(idx>=0&&meta.preBalances&&meta.postBalances)
+            deltaSol=(meta.postBalances[idx]-meta.preBalances[idx])/1e9;
+          const pre={},post={};
+          (meta.preTokenBalances||[]).forEach(b=>{ if(b.owner===addr) pre[b.mint]=Number(b.uiTokenAmount.uiAmount||0); });
+          (meta.postTokenBalances||[]).forEach(b=>{ if(b.owner===addr) post[b.mint]=Number(b.uiTokenAmount.uiAmount||0); });
+          Object.keys(post).forEach(mint=>{
+            const d=post[mint]-(pre[mint]||0);
+            if(Math.abs(d)>0.000001){ const t=TOKENS.find(x=>x.mint===mint);
+              tokenDelta={sym:t?t.symbol:shortAddr(mint),diff:d}; }
+          });
+        }
+      }catch(e){ /* signature row still listed below */ }
+      const when=info.blockTime?new Date(info.blockTime*1000).toLocaleString():"";
+      let title="Transaction",amt="",cls="";
+      if(tokenDelta&&Math.abs(tokenDelta.diff)>0){ title=(tokenDelta.diff>0?"Received ":"Sent ")+fmtAmt(Math.abs(tokenDelta.diff))+" "+tokenDelta.sym;
+        amt=(tokenDelta.diff>0?"+":"-")+fmtAmt(Math.abs(tokenDelta.diff))+" "+tokenDelta.sym; cls=tokenDelta.diff>0?"green":"red"; }
+      else if(deltaSol!=null&&Math.abs(deltaSol)>0.000001){ title=(deltaSol>0?"Received ":"Sent ")+fmtAmt(Math.abs(deltaSol))+" SOL";
+        amt=(deltaSol>0?"+":"-")+fmtAmt(Math.abs(deltaSol))+" SOL"; cls=deltaSol>0?"green":"red"; }
+      rows.push({kind:deltaSol>0||(tokenDelta&&tokenDelta.diff>0)?"receive":"send",title:title,
+        sub:"Confirmed"+(when?" · "+when:""),amt:amt,cls:cls,sig:info.signature,ts:(info.blockTime||0)*1000});
+      const incoming=(deltaSol!=null&&deltaSol>0.000001)||(tokenDelta&&tokenDelta.diff>0.000001);
+      if(seen&&incoming&&!seen.includes(info.signature)&&!ownSigs.has(info.signature)){
+        const what=tokenDelta&&tokenDelta.diff>0?fmtAmt(tokenDelta.diff)+" "+tokenDelta.sym:fmtAmt(deltaSol)+" SOL";
+        activity.unshift({kind:"receive",title:"Received "+what,sub:"Confirmed"+(when?" · "+when:""),
+          amt:"+"+what,cls:"green",sig:info.signature,ts:Date.now()});
+        toast("Received "+what+" — tap the bell to view",6000);
+      }
+    }
+    rpcActivity=rows;
+    store.set(seenKey,sigs.map(x=>x.signature).filter(Boolean).slice(0,50));
+    saveAll(); updateNotifBadge();
+    if(currentPage==="wallet"&&!$("modalRoot").innerHTML) goPage("wallet");
+  }catch(e){ /* RPC unreachable: balance note already says so honestly */ }
+  incomingChecking=false;
+}
 
 /* ---------- Real signing + broadcast (Send / Swap) ----------
    Wallet paths:
@@ -932,7 +1011,7 @@ async function executeBuiltTransaction(web3,conn,tx,isVersioned,lastValidBlockHe
   return broadcastAndConfirm(conn,signed.signedBytes,lastValidBlockHeight,onStatus);
 }
 function recordConfirmedActivity(entry){
-  activity.unshift(Object.assign({sub:"Confirmed · "+new Date().toLocaleTimeString()},entry));
+  activity.unshift(Object.assign({sub:"Confirmed · "+new Date().toLocaleTimeString(),ts:Date.now()},entry));
   saveAll();
 }
 function showTxSuccess(title,detail,signature,pending){
@@ -1190,6 +1269,9 @@ async function refreshMarkets(){
       if(firstLive&&user&&$("main")&&!$("modalRoot").innerHTML&&["home","markets","wallet","bots"].includes(currentPage)) goPage(currentPage);
     }
   }catch(e){ /* prices stay as — until CoinGecko answers */ }
+  try{ const fx=await cg("/exchange_rates");
+    if(fx&&fx.rates&&fx.rates.ngn&&fx.rates.usd){ ngnPerUsd=fx.rates.ngn.value/fx.rates.usd.value; store.set("ngnPerUsd",ngnPerUsd); }
+  }catch(e){ /* keep last known NGN rate */ }
   renderDynamic();
 }
 async function chartPoints(token,days){
@@ -1212,29 +1294,7 @@ function sparkSvg(pts,w,h,cls){
   const d=pts2.map(p=>p[0]+","+p[1]).join(" L");
   return '<svg class="'+(cls||"spark")+'" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none"><path class="area" d="M0,'+h+' L'+d+' L'+w+','+h+' Z"/><path class="line" pathLength="100" d="M'+d+'"/></svg>';
 }
-function fallbackSpark(token){ const base=token.price||token.base||1,pts=[],n=28; for(let i=0;i<n;i++){ const t=i/(n-1); pts.push(base*(0.92+0.04*Math.sin(t*8)+0.07*t*((token.change||0)>=0?1:-0.6))); } return pts; }
-</script>
-<script>
-/* ---------- Auth ---------- */
-function authLeft(signup){
-  const phoneInner = signup
-    ? '<div class="ph-top">'+logoMark("sm")+'<div><b>Hi, Favour</b><span>● Wallet connected</span></div></div>'
-      +'<div class="ph-balance"><small>Available balance</small><b>$0.00</b><span>Add funds to start trading</span></div>'
-      +'<div class="chartcard" style="margin-top:12px"><small>SOL / USD</small><div class="price" data-price="SOL">—</div>'+sparkSvg(fallbackSpark(tokenBy("SOL")),320,70)+'</div>'
-    : '<div class="ph-top">'+logoMark("sm")+'<div><b>Tokay Agent</b><span>● Online</span></div></div>'
-      +'<div class="bubble">Show me SOL chart, 7 days. Should I long it?</div>'
-      +'<div class="reply">SOL is trending up, but close to resistance. Here is your plan:</div>'
-      +'<div class="chartcard"><small>SOL / USD · 7D</small><div class="price" data-price="SOL">—</div>'+sparkSvg(fallbackSpark(tokenBy("SOL")),320,70)+'<div class="confirmbar">Confirm trade</div></div>';
-  return '<div class="authleft"><div class="logo">'+logoMark()+'Tokay Agent</div>'
-    + (signup
-      ? '<h1>Your wallet,<br><em>created for you.</em></h1><p>Sign up in one minute. We generate your Solana wallet, you keep full control, and you can export it anytime.</p>'
-      : '<h1>Ask anything.<br><em>Trade with rules.</em><br>Pay in any token.</h1><p>Your personal crypto agent on Solana, with live CoinGecko data and a wallet generated for you.</p>')
-    + '<div class="livepill" data-live>● Prices may be delayed</div>'
-    + '<div class="floatcard">'+(signup
-        ? '<b>Wallet ready ✓</b><span>Solana mainnet</span><br><span class="green" style="font-weight:900">No seed phrase to write down</span>'
-        : '<b>Position ready</b><span>Long SOL · 5x · TP +8% · SL -3%</span><br><span class="green" style="font-weight:900">Risk guard ✓ inside your limits</span>')
-    + '</div><div class="phone"><div class="notch"></div>'+phoneInner+'</div></div>';
-}
+function fallbackSpark(token){ return (token.spark&&token.spark.length>4)?token.spark:[]; }
 function renderAuth(){
   const signup = authMode==="signup";
   const right = signup
@@ -1660,7 +1720,8 @@ function goPage(page){
   if(page==="chat") initChat();
   if(page==="home") drawHomeChart(homeRange);
   if(page==="markets"){ drawMarketsHero(); loadDexTrending(); renderMarketList(); loadMarketCat(marketCat,false); }
-  if(page==="wallet") loadWalletPnl();
+  if(page==="wallet"){ loadWalletPnl(); checkIncomingTransactions(); }
+  if(page==="bots") loadPublishers();
   if(page==="home"||page==="wallet") refreshWalletBalances();
   renderDynamic();
   window.scrollTo({top:0});
@@ -1671,7 +1732,6 @@ function renderDynamic(){
   document.querySelectorAll("[data-price-only]").forEach(el=>{ const t=tokenBy(el.dataset.priceOnly);
     el.textContent=t.price==null?"—":fmtPrice(t.price); });
   balance=totalBalance(); document.querySelectorAll("[data-balance]").forEach(el=>{ el.textContent=balanceHidden?"••••••":fmtUsd(balance); });
-  document.querySelectorAll("[data-sol-amount]").forEach(el=>{ el.textContent=balanceHidden?"•••••• SOL":solAmount().toFixed(4)+" SOL"; });
   document.querySelectorAll("[data-balance-note]").forEach(el=>{ el.textContent=balanceNoteText(); });
   document.querySelectorAll(".balrefresh").forEach(el=>{ el.classList.toggle("spinning",balanceRefreshing); });
   document.querySelectorAll("[data-live]").forEach(el=>{ el.textContent=liveData?"● Live CoinGecko data":"● Prices may be delayed"; });
@@ -1711,7 +1771,6 @@ function viewHome(){
     +'<button class="askpill" onclick="goPage(\'chat\')"><span class="ic">'+I.search+'</span><span>Ask anything… chart, trade, send</span><span class="ailabel">AI</span></button>'
     +'<div class="balancecard rise tappable" onclick="goPage(\'wallet\')" role="button" aria-label="Open wallet"><div><small>Available wallet</small>'
     +'<div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(balance))+'</div>'
-    +'<p><span data-sol-amount>'+solAmount().toFixed(4)+' SOL</span> · '+esc(shortAddr(wallet.address))+'</p>'
     +'<p class="balnote" data-balance-note onclick="event.stopPropagation();manualRefreshBalance(event)">'+balanceNoteText()+'</p>'
     +'<div class="balancetools"><button onclick="toggleBalanceHidden(event)" aria-label="'+(balanceHidden?"Show balance":"Hide balance")+'">'
     +(balanceHidden?I.eye:I.eyeoff)+(balanceHidden?"Show":"Hide")+'</button>'
@@ -1907,10 +1966,17 @@ async function agentReply(raw){
     return;
   }
   if(/(copy|bot|trader)/.test(low) && !/(long|short)/.test(low)){
-    const top=PUBLISHERS[0];
-    addAgent("Top publisher right now is <b>"+top.name+"</b> — "+top.win+"% win rate, +"+top.profit+"% in 30 days, "+top.trades+" trades, every result linked onchain. Tap Copy and your own risk limits apply.");
-    addCard('<div class="plancard"><h4>#1 '+top.name+' ✓ Verified</h4><p>'+top.style+' · '+top.copiers.toLocaleString()+' copiers</p>'
-      +'<div class="btnrow"><button class="btn" onclick="openCopy(\''+top.id+'\')">Copy</button><button class="btn ghost" onclick="goPage(\'bots\')">View all traders</button></div></div>');
+    loadPublishers().then(()=>{
+      if(!PUBLISHERS.length){
+        addAgent("No traders have published on Bots yet — so there is nobody to copy right now. Publish your own trade from Markets or Chat and you will be the first name there.");
+        addCard('<div class="plancard"><h4>Bots is empty for now</h4><p>Published trades appear here with onchain proof.</p><div class="btnrow"><button class="btn" onclick="goPage(\'bots\')">Open Bots</button></div></div>');
+        return;
+      }
+      const top=PUBLISHERS[0];
+      addAgent("Latest publisher on Bots is <b>"+esc(top.name)+"</b> — "+top.trades+" published trade"+(top.trades>1?"s":"")+", latest "+esc(top.latest.side)+" "+esc(top.latest.token)+" at "+fmtPrice(top.latest.entry_price)+". Win rate is only shown once closed results are onchain. Tap Copy and your own risk limits apply.");
+      addCard('<div class="plancard"><h4>'+esc(top.name)+'</h4><p>'+top.trades+' published trades · latest '+esc(top.latest.token)+'</p>'
+        +'<div class="btnrow"><button class="btn" onclick="openCopy(\''+top.id+'\')">Copy</button><button class="btn ghost" onclick="goPage(\'bots\')">View all traders</button></div></div>');
+    });
     return;
   }
   if(/(payment link|checkout|owomint|get paid|invoice)/.test(low)){
@@ -2028,7 +2094,7 @@ function copyText(text){
 function makePaymentLink(amount,currency,description){
   const reference=randomAddress();
   const sol=tokenBy("SOL");
-  const usd=currency==="NGN"?amount/1550:amount;
+  const usd=currency==="NGN"?amount/(ngnPerUsd||1550):amount;
   const solAmount=usd/sol.price;
   const params=new URLSearchParams({amount:solAmount.toFixed(6),reference:reference,label:"Tokay Agent (OwoMint checkout)",message:description,memo:"tokay-agent-checkout"});
   return {page:location.origin+location.pathname+"#/pay/"+reference.slice(0,8),
@@ -2036,69 +2102,110 @@ function makePaymentLink(amount,currency,description){
 }
 </script>
 <script>
-/* ---------- Bots ---------- */
-let botsCategory="Best win rate";
+/* ---------- Bots (real published trades from Supabase) ---------- */
+let botsCategory="Latest";
+let publishersLoaded=false, publishersLoading=false, publishersError=false;
+async function loadPublishers(force){
+  if(publishersLoading||(publishersLoaded&&!force)) return PUBLISHERS;
+  publishersLoading=true;
+  try{
+    if(!sbConfigured()) throw new Error("Supabase not configured");
+    const rows=await sbRest("published_trades?select=*,profiles(name,payment_id,x_handle,bio)&order=created_at.desc&limit=100");
+    const byWallet={};
+    (rows||[]).forEach(r=>{
+      const w=r.wallet_address; if(!w) return;
+      if(!byWallet[w]){
+        const prof=r.profiles||{};
+        byWallet[w]={id:w,wallet:w,name:prof.name||(prof.payment_id?"@"+prof.payment_id:shortAddr(w)),
+          paymentId:prof.payment_id||"",x:prof.x_handle||"",bio:prof.bio||"",
+          initial:(prof.name||prof.payment_id||"T")[0].toUpperCase(),color:"#0B7A3E",
+          trades:0,rows:[],latest:r,token:String(r.token||"").toUpperCase()};
+      }
+      byWallet[w].trades++; byWallet[w].rows.push(r);
+    });
+    PUBLISHERS=Object.values(byWallet);
+    publishersLoaded=true; publishersError=false;
+  }catch(e){ publishersError=true; }
+  publishersLoading=false;
+  if(currentPage==="bots") goPage("bots");
+  return PUBLISHERS;
+}
+function tradeWhen(iso){
+  if(!iso) return "";
+  const d=new Date(iso), mins=Math.round((Date.now()-d.getTime())/60000);
+  if(mins<1) return "just now";
+  if(mins<60) return mins+"m ago";
+  if(mins<1440) return Math.round(mins/60)+"h ago";
+  return d.toLocaleDateString();
+}
 function viewBots(){
-  const cats=["Best win rate","SOL","Memecoins","BTC","Low risk","New publishers"];
+  const cats=["Latest","SOL","Memecoins","BTC","Most trades"];
   let list=[...PUBLISHERS];
-  if(botsCategory==="SOL") list=list.filter(p=>p.token==="SOL");
-  if(botsCategory==="Memecoins") list=list.filter(p=>["BONK","WIF","POPCAT"].includes(p.token));
-  if(botsCategory==="BTC") list=list.filter(p=>p.token==="BTC");
-  if(botsCategory==="Low risk") list=list.filter(p=>p.dd>-10);
-  if(botsCategory==="Best win rate") list.sort((a,b)=>b.win-a.win);
+  if(botsCategory==="SOL") list=list.filter(p=>p.rows.some(r=>String(r.token).toUpperCase()==="SOL"));
+  if(botsCategory==="Memecoins") list=list.filter(p=>p.rows.some(r=>["BONK","WIF","POPCAT"].includes(String(r.token).toUpperCase())));
+  if(botsCategory==="BTC") list=list.filter(p=>p.rows.some(r=>String(r.token).toUpperCase()==="BTC"));
+  if(botsCategory==="Most trades") list.sort((a,b)=>b.trades-a.trades);
+  const latest=PUBLISHERS[0]&&PUBLISHERS[0].latest;
+  const strip=latest
+    ? '<div class="feedstrip"><span class="livebadge">LIVE</span><span>'+esc(PUBLISHERS[0].name)+' published '+esc(latest.side||"")+' '+esc(String(latest.token||"").toUpperCase())+'</span><span>·</span><span>'+tradeWhen(latest.created_at)+'</span></div>'
+    : '<div class="feedstrip"><span class="livebadge">LIVE</span><span>No published trades yet — be the first to publish from Chat or Markets.</span></div>';
+  const body=!publishersLoaded&&!publishersError
+    ? '<div class="panel"><h3>Loading published trades…</h3><p class="hint">Fetching real publishers from Tokay Agent.</p></div>'
+    : publishersError
+    ? '<div class="panel"><h3>Could not load Bots</h3><p class="hint">The published-trades feed is unreachable right now.</p><button class="btn" onclick="loadPublishers(true)">Retry</button></div>'
+    : list.length?list.map((p,i)=>pubCard(p,i)).join("")
+    : '<div class="panel"><h3>No published trades yet</h3><p class="hint">Nobody has published a trade here yet. Publish from Chat or Markets — switch on <b>Publish this trade</b> — and you will appear here under your name with onchain proof.</p>'
+      +'<div class="btnrow"><button class="btn" onclick="goPage(\'markets\')">Go to Markets</button><button class="btn ghost" onclick="goPage(\'chat\')">Build a trade in Chat</button></div></div>';
   return '<div class="toprow"><div><h1>Copy a trader</h1><div class="topsub">Real people publish their trades from chat. Every result links to the onchain transaction.</div></div>'
     +'<button class="btn" style="margin-left:auto" onclick="publishTrade()">Publish my trade</button></div>'
-    +'<div class="feedstrip"><span class="livebadge">LIVE</span><span>James closed SOL <b>+18.2%</b></span><span>·</span><span>Ada closed BONK <b>+31%</b></span><span>·</span><span>Tunde opened SOL long</span></div>'
+    +strip
     +'<div class="chips">'+cats.map(c=>'<button class="chip'+(botsCategory===c?" on":"")+'" onclick="setBotsCat(\''+c+'\')">'+c+'</button>').join("")+'</div>'
-    +(list.length?list.map(pubCard).join(""):'<div class="panel"><h3>No publishers here yet</h3><p class="hint">Publish your first trade and appear in this category.</p></div>')
+    +body
     +'<div class="panel" style="margin-top:6px"><h3>Your copied traders</h3>'
-    +(copied.length?copied.map(id=>{const p=PUBLISHERS.find(x=>x.id===id);return p?'<div class="setrow"><div>'+p.name+'<span>Copying with your limits · max '+fmtUsd(settings.copyMax)+'</span></div><button class="btn ghost" style="margin-left:auto;padding:10px 16px" onclick="stopCopy(\''+p.id+'\')">Pause</button></div>':"";}).join("")
+    +(copied.length?copied.map(id=>{const p=PUBLISHERS.find(x=>x.id===id);return '<div class="setrow"><div>'+esc(p?p.name:shortAddr(id))+'<span>Copy saved with your limits · max '+fmtUsd(settings.copyMax)+' · automatic copying is not live yet</span></div><button class="btn ghost" style="margin-left:auto;padding:10px 16px" onclick="stopCopy(\''+id+'\')">Pause</button></div>';}).join("")
       :'<p class="hint">Nothing copied yet. When you copy a trader, your max risk, daily loss cap and pause button show here.</p>')
     +'</div>';
 }
 function setBotsCat(c){ botsCategory=c; goPage("bots"); }
-function pubCard(p){
-  return '<div class="pubcard rise"><div class="pubhead"><div class="rank">#'+p.rank+'</div>'
-    +'<div class="avatar" style="width:52px;height:52px;background:'+p.color+';font-size:19px;border:3px solid var(--circle)">'+p.initial+'</div>'
-    +'<div><b>'+p.name+'</b> '+(p.verified?'<span class="tick">✓</span> <span class="verified">Verified</span>':"")
-    +'<div class="sub2">'+p.style+' · '+p.copiers.toLocaleString()+' copiers · '+p.last+(p.x?' · '+esc(p.x):"")+'</div></div>'
-    +'<span class="tokentag">'+p.token+'</span></div>'
+function pubCard(p,i){
+  const l=p.latest||{};
+  return '<div class="pubcard rise"><div class="pubhead"><div class="rank">#'+(i+1)+'</div>'
+    +'<div class="avatar" style="width:52px;height:52px;background:'+p.color+';font-size:19px;border:3px solid var(--circle)">'+esc(p.initial)+'</div>'
+    +'<div><b>'+esc(p.name)+'</b>'
+    +'<div class="sub2">'+(p.paymentId?"@"+esc(p.paymentId)+" · ":"")+p.trades+' published trade'+(p.trades>1?"s":"")+' · latest '+tradeWhen(l.created_at)+(p.x?' · '+esc(p.x):"")+'</div></div>'
+    +'<span class="tokentag">'+esc(String(l.token||"").toUpperCase())+'</span></div>'
     +'<div class="pubstats">'
-    +'<div class="pubstat"><small>WIN RATE</small><b class="green">'+p.win+'%</b></div>'
-    +'<div class="pubstat"><small>30D PROFIT</small><b class="green">+'+p.profit+'%</b></div>'
+    +'<div class="pubstat"><small>LATEST</small><b>'+esc(l.side||"—")+' '+esc(String(l.token||"").toUpperCase())+'</b></div>'
+    +'<div class="pubstat"><small>ENTRY</small><b>'+(l.entry_price!=null?fmtPrice(Number(l.entry_price)):"—")+'</b></div>'
     +'<div class="pubstat"><small>TRADES</small><b>'+p.trades+'</b></div>'
-    +'<div class="pubstat"><small>MAX DRAWDOWN</small><b class="red">'+p.dd+'%</b></div></div>'
+    +'<div class="pubstat"><small>STATUS</small><b>'+esc(l.status||"open")+'</b></div></div>'
     +'<div class="pubbtns"><button class="btn" onclick="openCopy(\''+p.id+'\')">Copy</button>'
     +'<button class="btn ghost" onclick="viewPublisher(\''+p.id+'\')">View trades</button>'
     +'<button class="btn askbtn" onclick="askAboutPublisher(\''+p.id+'\')">'+I.chat+'Ask Tokay</button></div></div>';
 }
 function publishTrade(){
   openModal(modalHead("Publish my trade","Show your latest trade on Bots under your name.")
-    +'<div class="guardbox"><b>How it works:</b> take a trade in Chat or Markets, switch on <b>Publish this trade</b>, and it appears here under its token category. Profitable publishers surface under Best win rate.</div>'
+    +'<div class="guardbox"><b>How it works:</b> take a trade in Chat or Markets, switch on <b>Publish this trade</b>, and it appears here under its token category with onchain proof. Leveraged trade execution is not live yet, so publishing opens with it.</div>'
     +'<button class="btn primary block" onclick="closeModal();goPage(\'markets\')">Go to Markets and trade</button>'
     +'<button class="btn ghost block" onclick="closeModal();goPage(\'chat\')">Build a trade in Chat</button>');
 }
 function openCopy(id){
   const p=PUBLISHERS.find(x=>x.id===id); if(!p) return;
-  openModal('<div class="modalhead"><div class="avatar" style="width:54px;height:54px;background:'+p.color+';font-size:20px;border:3px solid var(--circle)">'+p.initial+'</div>'
-    +'<div><h2>Copy '+p.name+'</h2><p>'+p.style+(p.verified?' · verified onchain ✓':"")+'</p></div><button class="closebtn" onclick="closeModal()">×</button></div>'
-    +'<div class="guardbox" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;text-align:center">'
-    +'<div style="flex:1;min-width:80px"><small style="font-weight:900;color:#5A6B60">WIN RATE</small><br><b class="green" style="font-size:17px">'+p.win+'%</b></div>'
-    +'<div style="flex:1;min-width:80px"><small style="font-weight:900;color:#5A6B60">30D PROFIT</small><br><b class="green" style="font-size:17px">+'+p.profit+'%</b></div>'
-    +'<div style="flex:1;min-width:80px"><small style="font-weight:900;color:#5A6B60">MAX DRAWDOWN</small><br><b class="red" style="font-size:17px">'+p.dd+'%</b></div>'
-    +'<div style="flex:1;min-width:80px"><small style="font-weight:900;color:#5A6B60">COPIERS</small><br><b style="font-size:17px">'+p.copiers.toLocaleString()+'</b></div></div>'
+  openModal('<div class="modalhead"><div class="avatar" style="width:54px;height:54px;background:'+p.color+';font-size:20px;border:3px solid var(--circle)">'+esc(p.initial)+'</div>'
+    +'<div><h2>Copy '+esc(p.name)+'</h2><p>'+p.trades+' published trades · latest '+esc(p.latest.side||"")+' '+esc(String(p.latest.token||"").toUpperCase())+'</p></div><button class="closebtn" onclick="closeModal()">×</button></div>'
+    +'<div class="warnbox"><b>Honest status:</b> automatic copy execution is not live yet. Saving a copy here stores your limits; no trades will be placed for you until copying goes live.</div>'
     +'<label>Amount to copy with</label><div style="display:flex;gap:8px"><input class="field" id="copyAmt" type="number" value="'+settings.copyMax+'" min="1"><input class="field" id="copyPct" type="number" value="10" min="1" max="100" title="Percent of balance per trade"></div>'
     +'<div class="small" style="text-align:left">Left: total amount in dollars. Right: percent of balance per trade.</div>'
     +'<label>Your safety limits</label><div class="pills" id="copyLimits">'
     +['Max loss $20','Daily cap '+fmtUsd(settings.dailyCap),'Max leverage '+settings.maxLev+'x','Stop if -'+settings.copyStop+'%'].map((s,i)=>'<button class="pill'+(i===0?" on":"")+'" onclick="this.classList.toggle(\'on\')">'+s+'</button>').join("")+'</div>'
-    +'<div class="warnbox"><b>Risk guard:</b> Tokay Agent pauses copying if your daily loss cap is hit. You can pause or stop anytime. '+p.name+' earns 10% of profit from copiers.</div>'
-    +'<button class="btn primary block" onclick="confirmCopy(\''+p.id+'\')">Confirm copy</button>'
+    +'<button class="btn primary block" onclick="confirmCopy(\''+p.id+'\')">Save copy limits</button>'
     +'<button class="btn ghost block" onclick="closeModal()">Cancel</button>');
 }
 function confirmCopy(id){
   if(!copied.includes(id)) copied.push(id);
   saveAll(); closeModal();
-  toast("Copying "+PUBLISHERS.find(p=>p.id===id).name+" with your risk limits.");
+  const p=PUBLISHERS.find(x=>x.id===id);
+  toast("Copy limits saved for "+(p?p.name:"trader")+". Automatic copying is not live yet — nothing will be traded.",5000);
   if(currentPage==="bots") goPage("bots");
 }
 function stopCopy(id){ copied=copied.filter(x=>x!==id); saveAll(); toast("Copying paused."); goPage("bots"); }
@@ -2110,12 +2217,10 @@ function askAboutPublisher(id){
     const typing=showTyping();
     setTimeout(()=>{
       if(typing) typing.remove();
-      const last=p.history[0];
-      addAgent("Here is <b>"+p.name+"</b> in plain English:<br>• Win rate <b>"+p.win+"%</b> over "+p.trades+" trades<br>• 30-day profit <b>+"+p.profit+"%</b>, worst drawdown <b>"+p.dd+"%</b><br>• Last trade: "+last.side+" "+last.token+" "+(last.pnl>=0?"+":"")+last.pnl+"% ("+last.when.toLowerCase()+")<br>• "+p.copiers.toLocaleString()+" people copy them"+(p.x?"<br>• X account: <b>"+esc(p.x)+"</b>":"")
-        +"<br>My take: "+(p.dd>-10?"steady record with controlled drawdown — copying with your "+fmtUsd(settings.copyMax)+" limit and -"+settings.copyStop+"% stop fits your risk rules."
-          :"high profit but deep drawdown — only copy with a small amount and your stop-loss rules on.")
-        +" Every trade links to its onchain transaction on their profile.");
-      addCard('<div class="plancard"><h4>Copy '+p.name+'?</h4><p>Your limits: max '+fmtUsd(settings.copyMax)+', stop if -'+settings.copyStop+'%, max '+settings.maxLev+'x.</p>'
+      const l=p.latest||{};
+      addAgent("Here is <b>"+esc(p.name)+"</b> in plain English:<br>• "+p.trades+" published trade"+(p.trades>1?"s":"")+" on Bots<br>• Latest: "+esc(l.side||"—")+" "+esc(String(l.token||"").toUpperCase())+" at "+(l.entry_price!=null?fmtPrice(Number(l.entry_price)):"—")+" · "+tradeWhen(l.created_at)+"<br>• Status: "+esc(l.status||"open")+(p.x?"<br>• X account: <b>"+esc(p.x)+"</b>":"")
+        +"<br>Win rate and profit are only shown once closed results are recorded onchain — I will not invent them. Automatic copying is not live yet, so saving copy limits places no trades.");
+      addCard('<div class="plancard"><h4>Copy '+esc(p.name)+'?</h4><p>Your limits: max '+fmtUsd(settings.copyMax)+', stop if -'+settings.copyStop+'%, max '+settings.maxLev+'x.</p>'
         +'<div class="btnrow"><button class="btn" onclick="openCopy(\''+p.id+'\')">Copy</button><button class="btn ghost" onclick="viewPublisher(\''+p.id+'\')">View trades</button></div></div>');
     },700);
   },80);
@@ -2124,61 +2229,52 @@ function viewPublisher(id){
   const p=PUBLISHERS.find(x=>x.id===id); if(!p) return;
   currentPage="bots";
   document.querySelectorAll("[data-nav]").forEach(b=>b.classList.toggle("on",b.dataset.nav==="bots"));
-  const o=scaledOpen(p.open);
   $("main").innerHTML='<section class="page on"><button class="backlink" onclick="goPage(\'bots\')">← Back to Bots</button>'
-    +'<div class="profilehead"><div class="avatar" style="width:72px;height:72px;background:'+p.color+';font-size:28px;border:4px solid var(--circle)">'+p.initial+'</div>'
-    +'<div><h2>'+p.name+(p.verified?' <span class="tick">✓</span><span class="verified">Verified</span>':"")+'</h2>'
-    +'<p>'+p.style+' · publishing since Nov 2026<br>'+p.copiers.toLocaleString()+' copiers · verified wallet · every trade linked onchain</p>'
+    +'<div class="profilehead"><div class="avatar" style="width:72px;height:72px;background:'+p.color+';font-size:28px;border:4px solid var(--circle)">'+esc(p.initial)+'</div>'
+    +'<div><h2>'+esc(p.name)+'</h2>'
+    +'<p>'+(p.bio?esc(p.bio)+"<br>":"")+(p.paymentId?"@"+esc(p.paymentId)+" · ":"")+'wallet '+esc(shortAddr(p.wallet))+'</p>'
     +(p.x?'<p style="margin-top:8px"><span class="xchip">'+I.xlogo+esc(p.x)+'</span></p>':"")+'</div>'
-    +'<div style="margin-left:auto;display:flex;gap:9px;flex-wrap:wrap"><button class="btn" onclick="openCopy(\''+p.id+'\')">Copy '+p.name+'</button>'
+    +'<div style="margin-left:auto;display:flex;gap:9px;flex-wrap:wrap"><button class="btn" onclick="openCopy(\''+p.id+'\')">Copy '+esc(p.name)+'</button>'
     +'<button class="btn askbtn" onclick="askAboutPublisher(\''+p.id+'\')">'+I.chat+'Ask Tokay</button></div></div>'
     +'<div class="bigstats">'
-    +'<div class="bigstat"><small>WIN RATE</small><b class="green">'+p.win+'%</b></div>'
-    +'<div class="bigstat"><small>30D PROFIT</small><b class="green">+'+p.profit+'%</b></div>'
-    +'<div class="bigstat"><small>TOTAL TRADES</small><b>'+p.trades+'</b></div>'
-    +'<div class="bigstat"><small>MAX DRAWDOWN</small><b class="red">'+p.dd+'%</b></div></div>'
-    +'<h3>Open position</h3>'
-    +tradeRow(p,{token:o.token,side:o.side,lev:o.lev,when:"Entry "+fmtPrice(o.entry)+" · TP "+fmtPrice(o.tp)+" · SL "+fmtPrice(o.sl)+" · "+o.when,pnl:o.pnl},true)
-    +'<h3 style="margin-top:18px">Recent trades</h3>'
-    +p.history.map((h,i)=>tradeRow(p,scaledTrade(h),false,i)).join("")
+    +'<div class="bigstat"><small>PUBLISHED TRADES</small><b>'+p.trades+'</b></div>'
+    +'<div class="bigstat"><small>LATEST TOKEN</small><b>'+esc(String(p.latest.token||"—").toUpperCase())+'</b></div>'
+    +'<div class="bigstat"><small>WIN RATE</small><b>—</b></div>'
+    +'<div class="bigstat"><small>PROFIT</small><b>—</b></div></div>'
+    +'<p class="hint">Win rate and profit appear once closed results are recorded onchain.</p>'
+    +'<h3 style="margin-top:18px">Published trades</h3>'
+    +p.rows.map((r,i)=>tradeRow(p,r,i)).join("")
     +'</section>';
   window.scrollTo({top:0});
 }
-function tradeRow(p,h,isOpen,idx){
-  const t=tokenBy(h.token);
-  return '<div class="traderow'+(isOpen?" open":"")+'">'+tokenLogo(t)
-    +'<div><b>'+h.side+' '+h.token+' · '+h.lev+'x</b><span>'+esc(h.when)+'</span></div>'
-    +'<div class="result"><b class="'+pctClass(h.pnl)+'">'+(h.pnl>=0?"+":"")+h.pnl+'%</b><br>'
-    +'<a href="#" onclick="event.preventDefault();viewTx(\''+p.id+'\','+(isOpen?-1:idx)+')">View transaction ↗</a></div></div>';
+function tradeRow(p,r,idx){
+  const sym=String(r.token||"").toUpperCase();
+  const t=TOKENS.find(x=>x.symbol===sym)||{symbol:sym||"?",name:sym,color:"#0B7A3E",image:""};
+  return '<div class="traderow">'+tokenLogo(t)
+    +'<div><b>'+esc(r.side||"Trade")+' '+esc(sym)+(r.leverage?' · '+esc(r.leverage)+'x':"")+'</b><span>Entry '+(r.entry_price!=null?fmtPrice(Number(r.entry_price)):"—")+' · '+esc(r.status||"open")+' · '+tradeWhen(r.created_at)+'</span></div>'
+    +'<div class="result"><a href="#" onclick="event.preventDefault();viewTx(\''+p.id+'\','+idx+')">View transaction ↗</a></div></div>';
 }
 function viewTx(pubId,idx){
   const p=PUBLISHERS.find(x=>x.id===pubId); if(!p) return;
-  const so=scaledOpen(p.open);
-  const h=idx<0?{token:so.token,side:so.side,lev:so.lev,pnl:so.pnl,usd:so.pnl*10,entry:so.entry,exit:tokenBy(so.token).price,size:1000,tp:so.tp,sl:so.sl,fees:1.85,when:so.when}:scaledTrade(p.history[idx]);
-  const t=tokenBy(h.token);
-  const hash=randomAddress()+randomAddress().slice(0,20);
-  const tpHit=h.pnl>0;
-  $("main").innerHTML='<section class="page on"><button class="backlink" onclick="viewPublisher(\''+p.id+'\')">← Back to '+p.name+'</button>'
-    +'<div class="profilehead"><div class="avatar" style="width:52px;height:52px;background:'+p.color+';font-size:19px;border:3px solid var(--circle)">'+p.initial+'</div>'
-    +'<div><h2 style="font-size:20px">'+p.name+(p.verified?' <span class="tick">✓</span><span class="verified">Verified</span>':"")+'</h2>'
-    +'<p>'+p.style+' · verified wallet'+(p.x?' · '+esc(p.x):"")+'</p></div></div>'
-    +'<div class="txhero">'+tokenLogo(t,64)+'<div><h2>'+h.side+' '+h.token+' · '+h.lev+'x</h2><p>'+t.name+' · '+esc(h.when)+'</p>'
-    +'<span class="verified" style="background:rgba(53,224,127,.16);color:#35E07F;margin-top:9px;display:inline-block">'+(idx<0?"OPEN":tpHit?"TP HIT ✓":"SL HIT")+'</span></div>'
-    +'<div class="profitbig"><b style="'+(h.pnl<0?"color:#FF8FA3":"")+'">'+(h.pnl>=0?"+":"")+h.pnl+'%</b><span>'+(h.usd>=0?"+":"-")+"$"+Math.abs(h.usd).toFixed(2)+' profit</span></div></div>'
+  const r=p.rows[idx]; if(!r) return;
+  const sym=String(r.token||"").toUpperCase();
+  const t=TOKENS.find(x=>x.symbol===sym)||{symbol:sym||"?",name:sym,color:"#0B7A3E",image:""};
+  const sig=r.tx_signature||"";
+  $("main").innerHTML='<section class="page on"><button class="backlink" onclick="viewPublisher(\''+p.id+'\')">← Back to '+esc(p.name)+'</button>'
+    +'<div class="txhero">'+tokenLogo(t,64)+'<div><h2>'+esc(r.side||"Trade")+' '+esc(sym)+(r.leverage?' · '+esc(r.leverage)+'x':"")+'</h2><p>'+esc(t.name||sym)+' · published '+tradeWhen(r.created_at)+'</p>'
+    +'<span class="verified" style="background:rgba(53,224,127,.16);color:#35E07F;margin-top:9px;display:inline-block">'+esc(String(r.status||"open").toUpperCase())+'</span></div></div>'
     +'<div class="cols"><div class="panel"><h3>Trade details</h3>'
-    +kv("Entry price",fmtPrice(h.entry))+kv(idx<0?"Current price":"Exit price",fmtPrice(h.exit))+kv("Position size",fmtUsd(h.size))
-    +kv("Leverage",h.lev+"x")+kv("Take-profit",fmtPrice(h.tp))+kv("Stop-loss",fmtPrice(h.sl))+kv("Fees paid","$"+h.fees.toFixed(2))+'</div>'
+    +kv("Entry price",r.entry_price!=null?fmtPrice(Number(r.entry_price)):"—")
+    +kv("Take-profit",r.tp_pct!=null?"+"+esc(r.tp_pct)+"%":"—")
+    +kv("Stop-loss",r.sl_pct!=null?"-"+esc(r.sl_pct)+"%":"—")
+    +kv("Leverage",r.leverage?esc(r.leverage)+"x":"—")+'</div>'
     +'<div class="panel"><h3>Onchain proof</h3>'
-    +kv("Network","Solana mainnet")+kv("Status",'<span class="green">Confirmed ✓</span>')+kv("Wallet",shortAddr(wallet.address))
-    +'<p style="font-weight:900;font-size:13px;margin:12px 0 7px">Transaction hash</p><div class="hashbox">'+hash+'</div></div></div>'
-    +'<div class="panel" style="margin-top:14px"><h3>What happened</h3>'
-    +'<div class="tstep"><div class="sdot">1</div><div><b>Trade opened</b><span>'+h.side+' '+h.token+' at '+fmtPrice(h.entry)+' · TP and SL set before entry</span></div></div>'
-    +'<div class="tstep"><div class="sdot">2</div><div><b>'+(idx<0?"Position is live":tpHit?"Price reached take-profit":"Price reached stop-loss")+'</b><span>'+h.token+' '+(idx<0?"is trading at "+fmtPrice(h.exit):"hit "+fmtPrice(h.exit))+'</span></div></div>'
-    +'<div class="tstep"><div class="sdot">✓</div><div><b>'+(idx<0?"Risk guard is watching":"Trade closed "+(tpHit?"in profit":"at the stop-loss"))+'</b><span>'+(idx<0?"Tokay Agent alerts you at TP or SL.":(h.usd>=0?"+":"-")+"$"+Math.abs(h.usd).toFixed(2)+" settled to "+p.name+"'s wallet")+'</span></div></div></div>'
-    +'<div class="btnrow"><button class="btn" onclick="openCopy(\''+p.id+'\')">Copy '+p.name+'</button>'
-    +'<button class="btn dark" onclick="askAboutPublisher(\''+p.id+'\')">Ask Tokay about this trade</button>'
-    +'<button class="btn ghost" onclick="window.open(\'https://solscan.io/tx/'+hash+'\',\'_blank\')">Open in Solscan ↗</button></div>'
-    +'</section>';
+    +kv("Network","Solana mainnet")+kv("Publisher wallet",esc(shortAddr(p.wallet)))
+    +(sig?'<p style="font-weight:900;font-size:13px;margin:12px 0 7px">Transaction signature</p><div class="hashbox">'+esc(sig)+'</div>'
+      :'<p class="hint" style="margin-top:10px">No transaction signature linked to this published trade yet.</p>')+'</div></div>'
+    +'<div class="btnrow"><button class="btn" onclick="openCopy(\''+p.id+'\')">Copy '+esc(p.name)+'</button>'
+    +(sig?'<button class="btn ghost" onclick="window.open(\'https://solscan.io/tx/'+esc(sig)+'\',\'_blank\')">Open in Solscan ↗</button>':"")
+    +'</div></section>';
   window.scrollTo({top:0});
 }
 function kv(k,v){ return '<div class="kv"><span>'+k+'</span><b>'+v+'</b></div>'; }
@@ -2193,13 +2289,13 @@ function viewWallet(){
     '<div class="assetrow"><div class="tlogo" style="background:#5A6B60">?</div><div><b>'+esc(shortAddr(u.mint))+'</b><span>'+Number(u.amount).toLocaleString(undefined,{maximumFractionDigits:4})+' tokens · '+esc(u.mint)+'</span></div>'
     +'<div class="val"><b>—</b></div></div>').join("");
   const assets=(knownAssets+unknownAssets)||'<div class="hint" style="padding:14px 0;font-size:15px">No funds yet. Add funds to get started.</div>';
-  const acts=activity.length?activity.map(a=>'<div class="actrow"><div class="aic">'+(a.kind==="receive"?I.receive:a.kind==="swap"?I.swap:a.kind==="trade"?I.markets:I.send)+'</div>'
+  const mergedActs=activity.concat(rpcActivity.filter(r=>!activity.some(a=>a.sig&&a.sig===r.sig))).slice(0,15);
+  const acts=mergedActs.length?mergedActs.map(a=>'<div class="actrow"><div class="aic">'+(a.kind==="receive"?I.receive:a.kind==="swap"?I.swap:a.kind==="trade"?I.markets:I.send)+'</div>'
     +'<div><b>'+esc(a.title)+'</b><span>'+esc(a.sub)+(a.sig?' · <a href="https://solscan.io/tx/'+esc(a.sig)+'" target="_blank" rel="noopener">View transaction ↗</a>':"")+'</span></div><div class="val"><b class="'+a.cls+'">'+esc(a.amt)+'</b></div></div>').join("")
     :'<div class="hint" style="padding:10px 0">No activity yet. Your sends, swaps and payments will show here.</div>';
   return '<div class="toprow"><div><h1>Wallet</h1><div class="topsub">Solana mainnet · '+esc(displayName())+'’s wallet</div></div>'
     +'<span class="verified" style="margin-left:auto;padding:10px 15px;font-size:13px">● Wallet connected</span></div>'
     +'<div class="balancecard" style="margin-top:16px"><div><small>Available balance</small><div class="amt" data-balance>'+fmtUsd(balance)+'</div>'
-    +'<p><span data-sol-amount>'+solAmount().toFixed(4)+' SOL</span> · Solana mainnet</p>'
     +'<p class="balnote" data-balance-note onclick="manualRefreshBalance(event)">'+balanceNoteText()+'</p>'
     +'<div class="balancetools"><button class="balrefresh" onclick="manualRefreshBalance(event)" aria-label="Refresh balance"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>Refresh balance</button></div></div>'
     +'<button class="addfunds" onclick="openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button></div>'
