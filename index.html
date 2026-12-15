@@ -295,6 +295,11 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .amtrow{display:flex;align-items:center;justify-content:center;gap:2px;margin-top:6px}
 .amtrow span{font-size:30px;font-weight:900;color:#5A6B60}
 .amtrow input{font-size:38px;font-weight:900;border:0;background:none;outline:none;width:170px;text-align:center;color:var(--ink)}
+.checkoutframe{width:100%;height:min(62vh,580px);border:1.5px solid var(--line);border-radius:19px;background:#fff;margin-top:12px}
+.provbadge{display:inline-block;background:var(--green);color:#fff;font-size:11px;font-weight:900;border-radius:999px;padding:2px 8px;margin-left:7px;vertical-align:2px}
+.waitline{display:flex;gap:9px;align-items:center;margin-top:12px;font-weight:800;color:#3E5648;font-size:14px}
+.waitdot{width:11px;height:11px;border-radius:50%;background:var(--green);flex:0 0 auto;animation:waitpulse 1.2s ease-in-out infinite}
+@keyframes waitpulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
 .methodcard{cursor:pointer;transition:border-color .15s,transform .15s}.methodcard:active{transform:scale(.99)}
 .methodcard.sel{border-color:var(--green);background:#E6F7EE;box-shadow:0 0 0 2px rgba(0,177,79,.25)}
 .methodcard .tick{margin-left:auto;width:26px;height:26px;border-radius:50%;border:2px solid #B9CFC1;display:grid;place-items:center;font-weight:900;color:#fff;flex:0 0 auto}
@@ -391,6 +396,14 @@ const CONFIG = {
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9jbG9vYXBkZ3hvcGpmeHhrbWpxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMDA5ODcsImV4cCI6MjExMjg3Njk4N30.EYtdOytiaXI4mhqumQ8aK68CpCAlntDSgNxXDviDXMY",
   COINGECKO_API_KEY: "",
   ONRAMP_URL: "https://buy.moonpay.com/",
+  // Fiat onramp partner keys. Production widgets need partner approval
+  // (KYB) from each provider; until a key is added the embedded checkout
+  // may show a provider error, so the UI always offers an
+  // open-in-new-tab + copy-address fallback. Card numbers are only ever
+  // entered on the provider's secure checkout — never in Tokay.
+  TRANSAK_API_KEY: "",
+  RAMP_API_KEY: "",
+  MOONPAY_API_KEY: "",
   SOLANA_RPC: "https://api.mainnet-beta.solana.com",
   // Public RPC fallbacks: the main endpoint rate-limits/403s browsers, so
   // rpc() walks this list and sticks to whichever endpoint answers.
@@ -1757,7 +1770,7 @@ function renderDynamic(){
 }
 /* ---------- Modal ---------- */
 function openModal(html){ $("modalRoot").innerHTML='<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="modal">'+html+'</div></div>'; }
-function closeModal(){ resolveConfirmTx(false); stopScan(); $("modalRoot").innerHTML=""; }
+function closeModal(){ resolveConfirmTx(false); stopScan(); stopAddPoll(); $("modalRoot").innerHTML=""; }
 /* In-app confirm dialog (replaces native confirm): promise-based, stacks
    over the open Send/Swap sheet so Cancel returns to the form as-is. */
 let confirmResolver=null;
@@ -2365,18 +2378,26 @@ function tokenSelect(id,selected,onchange){
   return '<select class="selector" id="'+id+'" '+(onchange?'onchange="'+onchange+'"':"")+'>'
     +TOKENS.map(t=>'<option value="'+t.symbol+'"'+(t.symbol===selected?" selected":"")+'>'+t.symbol+'</option>').join("")+'</select>';
 }
-let addAmount=50, addMethod="card";
+let addAmount=10, addMethod="card", addProvider="transak";
+let addPollTimer=null, addBaselineSol=null;
+const ONRAMP_PROVIDERS=[
+  {id:"transak",name:"Transak",min:5,fee:"Card fee usually about 1–3.5%",note:"Recommended · low minimum, card support in Nigeria",badge:"Recommended"},
+  {id:"ramp",name:"Ramp",min:10,fee:"Card fee usually about 1–2.9%",note:"Card, Apple Pay and Google Pay in many countries",badge:""},
+  {id:"moonpay",name:"MoonPay",min:20,fee:"Card fee usually about 1–4.5% (minimum fee applies)",note:"Widely available, but the minimum is higher",badge:""}
+];
+function onrampProvider(){ return ONRAMP_PROVIDERS.find(p=>p.id===addProvider)||ONRAMP_PROVIDERS[0]; }
 function addEstSol(){ const sol=tokenBy("SOL"); return sol.price?(addAmount/sol.price):null; }
 function addStepsHtml(step){ return '<div class="addsteps">'+[1,2,3].map(i=>'<i class="'+(i<=step?"on":"")+'"></i>').join("")+'</div><div class="small" style="text-align:left;margin-top:6px">Step '+step+' of 3</div>'; }
-function openAddFunds(){ addAmount=50; addMethod="card"; addStep1(); }
+function openAddFunds(){ stopAddPoll(); addAmount=10; addMethod="card"; addProvider="transak"; addStep1(); }
 function addStep1(){
+  stopAddPoll();
   const est=addEstSol();
   openModal(modalHead("Add funds","Get money into your Tokay Agent wallet")+addStepsHtml(1)
     +'<div class="amtbox"><small>HOW MUCH DO YOU WANT TO ADD?</small>'
     +'<div class="amtrow"><span>$</span><input id="addAmtInput" type="number" min="1" step="any" value="'+addAmount+'" oninput="addAmtTyped(this.value)"></div>'
     +'<div class="hint" id="addEst">'+(est!=null?"≈ "+est.toFixed(4)+" SOL at the live CoinGecko price":"Loading live SOL price…")+'</div></div>'
-    +'<div class="pills" id="addPills" style="margin-top:13px;justify-content:center">'+[10,20,50,100].map(a=>'<button class="pill'+(a===addAmount?" on":"")+'" onclick="setAddAmount(this,'+a+')">$'+a+'</button>').join("")+'</div>'
-    +'<div class="small" style="text-align:left;margin-top:13px">Estimate only. The payment provider adds its own fees, so the SOL you receive will be a little less. Final amount is shown before you pay.</div>'
+    +'<div class="pills" id="addPills" style="margin-top:13px;justify-content:center">'+[5,10,20,50].map(a=>'<button class="pill'+(a===addAmount?" on":"")+'" onclick="setAddAmount(this,'+a+')">$'+a+'</button>').join("")+'</div>'
+    +'<div class="small" style="text-align:left;margin-top:13px">You can start from $5 with Transak. Estimate only — the provider adds its own fees, so the SOL you receive will be a little less. Final amount is shown before you pay.</div>'
     +'<button class="btn primary block" style="margin-top:14px" onclick="addStep2()">Continue</button>');
 }
 function addAmtTyped(v){
@@ -2396,29 +2417,62 @@ function addSummaryHtml(){
   return '<div class="chartcard" style="margin:14px 0"><small>YOU ADD</small><div class="price">'+fmtUsd(addAmount)+'</div><span class="up">'+(est!=null?"≈ "+est.toFixed(4)+" SOL before provider fees":"SOL estimate loading…")+'</span></div>';
 }
 function addStep2(){
+  stopAddPoll();
   if(!(addAmount>0)){ toast("Enter an amount first."); return; }
   const methods=[
     ["card",I.card,"Card","Debit or credit card. Fastest way to buy SOL."],
     ["bank",I.bank,"Bank transfer","Pay from your bank account through the provider."],
     ["receive",I.qr,"Receive from exchange","Send SOL you already own to your address or QR."]
   ];
+  const provHtml=addMethod==="receive"?""
+    :'<label>Choose provider</label>'
+    +ONRAMP_PROVIDERS.map(p=>{
+      const below=addAmount<p.min;
+      return '<button class="optrow methodcard'+(addProvider===p.id?" sel":"")+'" onclick="setAddProvider(\''+p.id+'\')"><span class="oic">'+I.card+'</span><span><b>'+p.name+(p.badge?'<span class="provbadge">'+p.badge+'</span>':"")+'</b><span>Minimum $'+p.min+' · '+p.fee+'<br>'+p.note+(below?'<br><b style="color:#C0392B">Your $'+addAmount+' is below the $'+p.min+' minimum.</b>':"")+'</span></span><span class="tick">'+(addProvider===p.id?"✓":"")+'</span></button>';
+    }).join("")
+    +'<div class="small" style="text-align:left;margin-top:10px">Fees are typical ranges — the provider shows the exact fee and SOL amount before you pay. Checkout opens inside Tokay; your card is entered only on the provider\'s secure checkout.</div>';
   openModal(modalHead("How do you want to pay?","Choose a payment method")+addStepsHtml(2)+addSummaryHtml()
     +methods.map(m=>'<button class="optrow methodcard'+(addMethod===m[0]?" sel":"")+'" onclick="setAddMethod(\''+m[0]+'\')"><span class="oic">'+m[1]+'</span><span><b>'+m[2]+'</b><span>'+m[3]+'</span></span><span class="tick">'+(addMethod===m[0]?"✓":"")+'</span></button>').join("")
+    +provHtml
     +'<button class="btn primary block" style="margin-top:16px" onclick="addStep3()">Continue</button>'
     +'<button class="btn ghost block" onclick="addStep1()">Back</button>');
 }
 function setAddMethod(m){ addMethod=m; addStep2(); }
+function setAddProvider(p){ addProvider=p; addStep2(); }
+function providerCheckoutUrl(){
+  const addr=wallet.address;
+  if(addProvider==="transak"){
+    const q=new URLSearchParams({cryptoCurrencyCode:"SOL",network:"solana",walletAddress:addr,fiatAmount:String(addAmount),fiatCurrency:"USD",disableWalletAddressForm:"true"});
+    if(CONFIG.TRANSAK_API_KEY) q.set("apiKey",CONFIG.TRANSAK_API_KEY);
+    if(addMethod==="card") q.set("paymentMethod","credit_debit_card");
+    return "https://global.transak.com/?"+q.toString();
+  }
+  if(addProvider==="ramp"){
+    const q=new URLSearchParams({swapAsset:"SOLANA_SOL",userAddress:addr,fiatValue:String(addAmount),fiatCurrency:"USD",enabledFlows:"ONRAMP"});
+    if(CONFIG.RAMP_API_KEY) q.set("hostApiKey",CONFIG.RAMP_API_KEY);
+    return "https://app.ramp.network/?"+q.toString();
+  }
+  const q=new URLSearchParams({currencyCode:"sol",baseCurrencyCode:"usd",baseCurrencyAmount:String(addAmount),walletAddress:addr});
+  if(CONFIG.MOONPAY_API_KEY) q.set("apiKey",CONFIG.MOONPAY_API_KEY);
+  if(addMethod==="card") q.set("paymentMethod","credit_debit_card");
+  return CONFIG.ONRAMP_URL+"?"+q.toString();
+}
 function addStep3(){
   if(addMethod==="receive"){ addReceiveStep(); return; }
+  const prov=onrampProvider();
+  if(addAmount<prov.min){ toast(prov.name+" minimum is $"+prov.min+". Increase the amount or pick another provider."); return; }
   const label=addMethod==="card"?"card":"bank transfer";
-  openModal(modalHead("Pay by "+label,"Secure checkout with our licensed provider")+addStepsHtml(3)+addSummaryHtml()
-    +'<div class="guardbox"><b>Your card stays private.</b> You will enter your '+label+' details on the provider\'s secure page in a new tab. Tokay Agent never sees or stores your card numbers.</div>'
-    +'<div class="small" style="text-align:left;margin-top:12px">The provider may ask for an ID check. Availability, limits and fees depend on your country, and the final SOL amount is confirmed on their page before you pay. If your wallet address is not filled in, paste it there:</div>'
+  const url=providerCheckoutUrl();
+  openModal(modalHead("Pay by "+label,prov.name+" secure checkout, inside Tokay")+addStepsHtml(3)+addSummaryHtml()
+    +'<div class="guardbox"><b>Your card stays private.</b> Pay in the '+prov.name+' checkout below — card details go only to '+prov.name+', never to Tokay. The provider may ask for an ID check; final fees and SOL amount are confirmed there before you pay.</div>'
+    +'<iframe class="checkoutframe" title="'+prov.name+' secure checkout" src="'+esc(url)+'" allow="payment; camera" referrerpolicy="strict-origin-when-cross-origin"></iframe>'
+    +'<div class="waitline"><span class="waitdot"></span><span id="addWaitText">Waiting for your payment — Tokay checks your balance every 10 seconds and updates automatically. No need to come back and tap anything.</span></div>'
+    +'<div class="small" style="text-align:left;margin-top:10px">Checkout blank or showing a provider error? <a href="#" onclick="buyWithCard();return false">Open it in a new tab</a> instead, or copy your address and paste it there:</div>'
     +'<label>Your Solana address</label><div class="addrbox">'+esc(wallet.address)+'</div>'
     +'<button class="btn ghost block" onclick="copyText(\''+wallet.address+'\')">Copy address</button>'
-    +'<button class="btn primary block" style="margin-top:10px" onclick="buyWithCard()">Open secure checkout</button>'
-    +'<button class="btn ghost block" onclick="addPaidRefresh()">I\'ve paid — refresh balance</button>'
+    +'<div class="small" style="text-align:center;margin-top:10px"><a href="#" onclick="addPaidRefresh();return false">Check balance now</a></div>'
     +'<button class="btn ghost block" onclick="addStep2()">Back</button>');
+  startAddPoll();
 }
 function addReceiveStep(){
   openModal('<div style="text-align:center">'+modalHead("Receive from exchange","Withdraw SOL to your Tokay Agent wallet")+addStepsHtml(3)
@@ -2426,21 +2480,46 @@ function addReceiveStep(){
     +'<div class="qrbox" id="addRecvQr"></div>'
     +'<div class="addrbox">'+esc(wallet.address)+'</div>'
     +'<div class="warnbox" style="text-align:left">Solana network only. Sending from another network can lose your funds.</div>'
-    +'<div class="btnrow"><button class="btn" onclick="copyText(\''+wallet.address+'\')">Copy address</button>'
-    +'<button class="btn ghost" onclick="addPaidRefresh()">I\'ve sent it — refresh balance</button></div>'
+    +'<div class="waitline" style="text-align:left"><span class="waitdot"></span><span>Waiting for your SOL — Tokay checks every 10 seconds and updates automatically when it lands.</span></div>'
+    +'<button class="btn block" style="margin-top:12px" onclick="copyText(\''+wallet.address+'\')">Copy address</button>'
+    +'<div class="small" style="text-align:center;margin-top:10px"><a href="#" onclick="addPaidRefresh();return false">Check balance now</a></div>'
     +'<button class="btn ghost block" onclick="addStep2()">Back</button></div>');
   drawQR("addRecvQr",wallet.address,196);
+  startAddPoll();
 }
+/* Auto-detection: while checkout/receive is open, poll the real balance
+   every 10s. On an increase, close the sheet and notify — the user never
+   has to come back and tap "I've paid". */
+function startAddPoll(){
+  stopAddPoll();
+  addBaselineSol=solAmount();
+  addPollTimer=setInterval(async()=>{
+    if(!$("modalRoot").innerHTML){ stopAddPoll(); return; }
+    const before=addBaselineSol;
+    await refreshWalletBalances(true);
+    const now=solAmount();
+    if(before!=null&&now>before+0.000001){
+      const got=now-before;
+      stopAddPoll(); addBaselineSol=null;
+      closeModal();
+      const recent=activity.some(a=>a.kind==="receive"&&a.ts&&Date.now()-a.ts<120000);
+      if(!recent) notifyReceived("Received "+fmtAmt(got)+" SOL","Solana mainnet",null);
+      else toast("Received "+fmtAmt(got)+" SOL — balance updated",6000);
+      if(user&&(currentPage==="wallet"||currentPage==="home")) goPage(currentPage);
+    }
+  },10000);
+}
+function stopAddPoll(){ if(addPollTimer){ clearInterval(addPollTimer); addPollTimer=null; } }
 function buyWithCard(){
-  const params=new URLSearchParams({currencyCode:"sol",baseCurrencyCode:"usd",baseCurrencyAmount:String(addAmount),walletAddress:wallet.address});
-  if(addMethod==="card") params.set("paymentMethod","credit_debit_card");
-  window.open(CONFIG.ONRAMP_URL+"?"+params.toString(),"_blank");
-  toast("Opening secure checkout in a new tab. Come back here after paying.");
+  window.open(providerCheckoutUrl(),"_blank");
+  toast("Opening secure checkout in a new tab. Tokay will detect the payment automatically.");
 }
 async function addPaidRefresh(){
   toast("Checking your balance…");
+  const before=addBaselineSol;
   await refreshWalletBalances(true);
-  toast(balance>0?"Balance updated: "+fmtUsd(balance):"Nothing received yet. It can take a few minutes — try again soon.");
+  if(before!=null&&solAmount()>before+0.000001) return; /* poll handler closes + notifies */
+  toast(balance>0?"Balance: "+fmtUsd(balance)+" — nothing new yet, Tokay keeps checking every 10 seconds.":"Nothing received yet. Tokay keeps checking every 10 seconds.");
 }
 function fromExchange(){ addMethod="receive"; addReceiveStep(); }
 function openSend(prefillAddr){
