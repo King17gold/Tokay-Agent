@@ -120,6 +120,7 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 <div id="modalRoot"></div>
 <div id="toast" style="position:fixed;left:50%;bottom:88px;transform:translate(-50%,80px);background:var(--dark);color:#fff;border-radius:999px;padding:13px 20px;font-weight:850;font-size:14px;box-shadow:0 16px 36px rgba(0,0,0,.3);opacity:0;transition:all .3s;z-index:300;max-width:92vw;text-align:center"></div>
 <style>
+#toast{pointer-events:none;max-width:calc(100vw - 24px);overflow-wrap:anywhere}
 #toast.show{transform:translate(-50%,0);opacity:1}
 /* Home */
 .greet small{color:var(--muted);font-weight:800}.greet h1{margin:2px 0 0;font-size:27px}
@@ -426,6 +427,83 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
  .btnrow .btn{min-width:0}
  .hero-chart .price{font-size:29px}
  .toprow h1{font-size:24px}
+}
+
+/* Mobile viewport fit: every page must fit the phone width.
+   Grid/flex children default to min-width:auto (min-content), so one
+   long price row, CA or label could stretch the whole page sideways
+   and cut off the composer Send button. Force shrinkable tracks. */
+@media(max-width:900px){
+ html,body{overflow-x:clip;max-width:100%}
+ #app,.shell,.main,.page{min-width:0;max-width:100%}
+ .shell{grid-template-columns:minmax(0,1fr)}
+ .main{width:100%}
+ img,canvas,svg,video,iframe{max-width:100%}
+ .homegrid,.cols,.setgrid,.hero-chart,.authlayout{grid-template-columns:minmax(0,1fr)}
+ .quick,.actions4{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .statgrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .pubstats,.bigstats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .mrow{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto}
+ .dexrow,.dexcard{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr)}
+ .homegrid>*,.cols>*,.setgrid>*,.hero-chart>*,.quick>*,.actions4>*,
+ .statgrid>*,.pubstats>*,.bigstats>*,.mrow>*,.dexrow>*,.dexcard>*{min-width:0}
+ .composer,.chathead,.balancecard,.banner,.owocard,.profilecard,.pubhead,
+ .traderow,.assetrow,.actrow,.setrow,.optrow,.modalhead,.kv,.btnrow,
+ .askpill,.searchbar,.tickerrow,.ranges,.chips,.pills,.balancetools{max-width:100%}
+ .composer>*,.chathead>*,.balancecard>*,.banner>*,.owocard>*,
+ .profilecard>*,.pubhead>*,.traderow>*,.assetrow>*,.actrow>*,
+ .setrow>*,.optrow>*,.modalhead>*,.kv>*,.btnrow>*,.askpill>*,
+ .searchbar>*,.msgrow>*{min-width:0}
+ .bubble,.incard,.plancard,.chartcard,.panel,.darkchart,.marketpanel,
+ .pubcard,.balancecard,.banner,.owocard{max-width:100%}
+ .bubble,.plancard,.chartcard,.kv b,.addrbox,.hashbox,.feedstrip{
+   overflow-wrap:anywhere;word-break:break-word}
+ .incard{margin-left:0;width:100%}
+ .msgrow{max-width:100%}
+ .bubble{max-width:calc(100% - 42px)}
+ .msgrow.me .bubble{max-width:92%}
+ .marks{flex-wrap:wrap;gap:2px 10px}
+ .marks span{min-width:0}
+ .btnrow .btn{flex:1 1 0;min-width:0;padding-left:10px;padding-right:10px}
+ .composer{width:100%;gap:6px;padding:6px}
+ .composer input{flex:1 1 0;width:100%;min-width:0}
+ .attach,.micbtn{width:38px;height:38px}
+ .composer .sendpill{padding:12px 18px;flex:0 0 auto}
+ .bottomnav{left:8px;right:8px;max-width:calc(100vw - 16px)}
+ .bottomnav button{min-width:0;padding:6px 2px;font-size:10.5px;overflow:hidden}
+ .overlay{max-width:100vw}
+ .modal{width:100%;max-width:100vw}
+ .modal input,.modal select,.modal textarea{max-width:100%}
+ .amtrow input{width:min(170px,58vw)}
+ .selector{max-width:100%}
+ .setrow .value{flex:0 1 auto;min-width:0}
+ .feedstrip{white-space:normal;flex-wrap:wrap;border-radius:18px}
+ .tickerrow{flex-wrap:wrap}
+ .ranges{flex-wrap:wrap}
+ .stat b,.pubstat b,.bigstat b{overflow-wrap:anywhere}
+ .tokcell{min-width:0}
+ .tokcell b,.tokcell span{overflow-wrap:anywhere}
+ .num{min-width:0}
+ .balancecard{gap:10px}
+ .balancecard .amt{overflow-wrap:anywhere}
+ .addfunds{flex:0 0 auto}
+ .profilecard .xlink{flex:0 1 auto}
+ .danger .btn{margin-left:0}
+ .qrbox{width:min(224px,80vw);height:auto;aspect-ratio:1}
+ .swapamt{width:min(130px,34vw)}
+ .scanframe{width:min(205px,62vw);height:min(205px,62vw)}
+ [style*="min-width:230px"]{min-width:0!important}
+}
+@media(max-width:480px){
+ .main{padding:16px 14px 96px}
+ .composer .sendpill{padding:12px 16px}
+ .chathead{gap:8px}
+ .iconbtn{flex:0 0 auto}
+ .statgrid{gap:6px}
+ .stat{padding:8px 6px}
+ .stat b{font-size:12.5px}
+ .plancard,.incard .chartcard{padding:14px}
+ .marks{font-size:11px}
 }
 </style>
 <script>
@@ -2770,10 +2848,15 @@ async function renderAgentAction(a){
       addCard('<div class="plancard"><h4>No funds yet</h4><p>Add SOL or USDC to your wallet and I will size this plan from your real balance.</p><div class="btnrow"><button class="btn" onclick="openAddFunds()">Add funds</button><button class="btn ghost" onclick="goPage(\'wallet\')">Open wallet</button></div></div>');
       return;
     }
-    const plan=buildPlan(token,a.side==="short"?"short":"long",
-      Math.min(Number(a.risk_pct)||settings.riskPct,10),
-      Math.min(Number(a.leverage)||settings.maxLev,settings.maxLev),
-      Number(a.tp_pct)||8,Number(a.sl_pct)||3,!!a.publish);
+    const gemLev=Math.min(Number(a.leverage)||settings.maxLev,settings.maxLev);
+    const gemMargin=Number(a.margin_usd||a.amount_usd||a.margin)||0;
+    const plan=gemMargin>0
+      ? buildPlanFromMargin(token,a.side==="short"?"short":"long",
+          Math.round(Math.min(gemMargin,balance)*100)/100,gemLev,
+          Number(a.tp_pct)||8,Number(a.sl_pct)||3,!!a.publish)
+      : buildPlan(token,a.side==="short"?"short":"long",
+          Math.min(Number(a.risk_pct)||settings.riskPct,10),gemLev,
+          Number(a.tp_pct)||8,Number(a.sl_pct)||3,!!a.publish);
     addCard(planCardHtml(plan));
   }
 }
@@ -2955,7 +3038,14 @@ async function agentReply(raw){
     const lev=Math.min(parseFloat(levRaw)||settings.maxLev,settings.maxLev);
     const tp=numAfter(low,["tp","take profit","take-profit"])||8;
     const sl=numAfter(low,["sl","stop loss","stop-loss"])||3;
-    const plan=buildPlan(token,side||"long",riskPct,lev,tp,sl,/(publish|public|on bots)/.test(low));
+    const publishPlan=/(publish|public|on bots)/.test(low);
+    const amtM=low.match(/\$\s*([0-9]+(?:\.[0-9]+)?)/)
+      ||low.match(/([0-9]+(?:\.[0-9]+)?)\s*(?:dollars?|usd|bucks?)\b/)
+      ||low.match(/\bwith\s+([0-9]+(?:\.[0-9]+)?)\b/);
+    const wantMargin=amtM?parseFloat(amtM[1]):0;
+    const plan=wantMargin>0
+      ? buildPlanFromMargin(token,side||"long",Math.round(Math.min(wantMargin,balance)*100)/100,lev,tp,sl,publishPlan)
+      : buildPlan(token,side||"long",riskPct,lev,tp,sl,publishPlan);
     addAgent("Here is your plan, "+esc(displayName())+". Risk guard checked it against your Settings — max "+settings.maxLev+"x, daily loss cap "+fmtUsd(cappedDailyCap())+" (capped at your balance). Tap <b>Confirm trade</b> on the card and I will open the confirm sheet right here.");
     addCard(planCardHtml(plan));
     return;
@@ -3082,11 +3172,11 @@ function buildPlan(token,side,riskPct,lev,tpPct,slPct,publish){
     tpPrice:entry*(1+dir*tpPct/100),slPrice:entry*(1-dir*slPct/100),
     riskAmount:Math.round(notional*(slPct/100)*10000)/10000,notional:notional,margin:margin,maxGain:notional*tpPct/100};
 }
-function buildPlanFromMargin(token,side,margin,lev,tpPct,slPct){
+function buildPlanFromMargin(token,side,margin,lev,tpPct,slPct,publish){
   const dir=side==="long"?1:-1, entry=token.price;
   const notional=margin*lev;
   const riskAmount=notional*(slPct/100);
-  return {token:token.symbol,side:side,lev:lev,publish:false,createdAt:Date.now(),
+  return {token:token.symbol,side:side,lev:lev,publish:!!publish,createdAt:Date.now(),
     riskPct:balance>0?Math.round((riskAmount/balance*100)*100)/100:0,
     tpPct:tpPct,slPct:slPct,entry:entry,
     tpPrice:entry*(1+dir*tpPct/100),slPrice:entry*(1-dir*slPct/100),
@@ -3101,24 +3191,63 @@ function planCardHtml(plan){
   window._plans=window._plans||{}; window._plans[id]=plan;
   const saved=store.get("chatPlans",{})||{}; saved[id]=plan;
   store.set("chatPlans",Object.fromEntries(Object.entries(saved).slice(-10)));
-  return '<div class="plancard"><h4>Position ready</h4>'
+  const data=' data-plan-id="'+id+'" data-plan-token="'+esc(plan.token)+'" data-plan-side="'+plan.side
+    +'" data-plan-lev="'+plan.lev+'" data-plan-margin="'+plan.margin+'" data-plan-tp="'+plan.tpPct
+    +'" data-plan-sl="'+plan.slPct+'" data-plan-entry="'+plan.entry+'" data-plan-publish="'+(plan.publish?1:0)+'"';
+  return '<div class="plancard"'+data+'><h4>Position ready</h4>'
     +'<p>'+(plan.side==="long"?"Long":"Short")+' '+plan.token+' · plan '+plan.lev+'x · risk '+plan.riskPct+'% of balance ('+fmtUsd(plan.riskAmount)+'). Margin '+fmtUsd(plan.margin)+'.</p>'
     +'<p>Confirm opens a real <b>spot</b> position here via Jupiter with your '+fmtUsd(plan.margin)+' margin'+(plan.publish?' and publishes it on Bots':'')+'. Automatic TP/SL and leveraged perps are not live yet — TP/SL below are your plan rules.</p>'
     +'<div class="tpbar"></div><div class="marks"><span class="sl">SL '+(plan.side==="long"?"-":"+")+plan.slPct+'% · '+fmtPrice(plan.slPrice)+'</span><span>Entry '+fmtPrice(plan.entry)+'</span><span class="tp">TP +'+plan.tpPct+'% · '+fmtPrice(plan.tpPrice)+'</span></div>'
-    +'<div class="btnrow"><button class="btn" onclick="confirmPlan(\''+id+'\')">Confirm trade</button>'
-    +'<button class="btn ghost" onclick="openTradeFromPlan(\''+id+'\')">Edit</button></div></div>';
+    +'<div class="btnrow"><button type="button" class="btn" data-plan-action="confirm" data-plan-id="'+id+'">Confirm trade</button>'
+    +'<button type="button" class="btn ghost" data-plan-action="edit" data-plan-id="'+id+'">Edit</button></div></div>';
 }
-function openTradeFromPlan(id){
-  const plan=getPlan(id); if(!plan){ toast("That plan has expired. Ask Tokay for a fresh one."); return; }
-  lastChatPlan=plan;
-  openTrade(plan.token,plan);
+function planFromCard(el){
+  const card=el&&el.closest?el.closest(".plancard[data-plan-token]"):null;
+  if(!card) return null;
+  const d=card.dataset, token=tokenBy(d.planToken);
+  const margin=parseFloat(d.planMargin)||0, lev=parseFloat(d.planLev)||1;
+  const plan=buildPlanFromMargin(token,d.planSide==="short"?"short":"long",margin,lev,
+    parseFloat(d.planTp)||8,parseFloat(d.planSl)||3);
+  const entry=parseFloat(d.planEntry);
+  if(entry>0){ const dir=plan.side==="long"?1:-1; plan.entry=entry;
+    plan.tpPrice=entry*(1+dir*plan.tpPct/100); plan.slPrice=entry*(1-dir*plan.slPct/100); }
+  plan.publish=d.planPublish==="1";
+  return plan;
 }
-function confirmPlan(id){
-  const plan=getPlan(id);
-  if(!plan){ toast("That plan has expired. Ask Tokay for a fresh one."); return; }
-  lastChatPlan=plan;
-  openTradeConfirm(plan);
+function resolvePlan(id,el){
+  return getPlan(id)||planFromCard(el)
+    ||(lastChatPlan&&(!id||lastChatPlan.token)?lastChatPlan:null);
 }
+function openTradeFromPlan(id,el){
+  try{
+    balance=totalBalance();
+    const plan=resolvePlan(id,el);
+    if(!plan){ toast("That plan has expired. Ask Tokay for a fresh one.",4500); return; }
+    lastChatPlan=plan;
+    openTrade(plan.token,plan);
+  }catch(e){ toast("Could not open the trade editor: "+(e&&e.message?e.message:e),6000); }
+}
+function confirmPlan(id,el){
+  try{
+    balance=totalBalance();
+    const plan=resolvePlan(id,el);
+    if(!plan){ toast("That plan has expired. Ask Tokay for a fresh one.",4500); return; }
+    lastChatPlan=plan;
+    openTradeConfirm(plan);
+  }catch(e){ toast("Could not open the confirm sheet: "+(e&&e.message?e.message:e),6000); }
+}
+/* Delegated plan-card buttons: works for Gemini and local-fallback cards,
+   and for cards restored from saved chat HTML where inline handlers or
+   the in-memory plan store may be gone. */
+document.addEventListener("click",function(ev){
+  const btn=ev.target&&ev.target.closest?ev.target.closest("[data-plan-action]"):null;
+  if(!btn) return;
+  ev.preventDefault(); ev.stopPropagation();
+  if(btn.dataset.planAction==="confirm") confirmPlan(btn.dataset.planId,btn);
+  else if(btn.dataset.planAction==="edit") openTradeFromPlan(btn.dataset.planId,btn);
+});
+window.confirmPlan=confirmPlan;
+window.openTradeFromPlan=openTradeFromPlan;
 /* ---------- Executable spot trades (chat + Markets) ----------
    Long = buy the token spot (with SOL; long SOL itself buys with USDC).
    Short = sell the held token spot (to SOL; short SOL sells to USDC).
@@ -3181,6 +3310,7 @@ async function prepareTradeExec(plan){
 }
 function openTradeConfirm(plan,opts){
   opts=opts||{};
+  balance=totalBalance();
   if(!(balance>0)){ toast("No funds yet. Add funds to get started."); return; }
   if(!(plan.margin>0)){ toast("That plan has no margin. Edit the amount first."); return; }
   const publishOn=opts.publish!=null?!!opts.publish:(plan.publish!=null?!!plan.publish:!!settings.publishDefault);
@@ -4411,6 +4541,7 @@ function askToken(sym){ goPage("chat"); setTimeout(()=>sendChat("Why is "+sym+" 
 /* ---------- Trade popup ---------- */
 let tradeState={symbol:"SOL",side:"long",lev:1};
 function openTrade(symbol,plan){
+  balance=totalBalance();
   const t=DYN_TOKENS[symbol]||tokenBy((plan&&plan.token)||symbol||"SOL");
   const levOptions=[1,2,3,5].filter(v=>v<=settings.maxLev);
   if(!levOptions.includes(settings.maxLev)) levOptions.push(settings.maxLev);
