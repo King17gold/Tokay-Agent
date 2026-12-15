@@ -124,11 +124,18 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 #toast.show{transform:translate(-50%,0);opacity:1}
 /* Home */
 .greet small{color:var(--muted);font-weight:800}.greet h1{margin:2px 0 0;font-size:27px}
-.askpill{margin:16px 0;background:#fff;border:1.5px solid #CFC7B2;border-radius:999px;padding:7px;display:flex;align-items:center;gap:10px;width:100%;text-align:left}
+.askpill{margin:16px 0;background:#fff;border:1.5px solid #CFC7B2;border-radius:999px;padding:7px;display:flex;align-items:center;gap:10px;width:100%;text-align:left;box-sizing:border-box;transition:border-color .25s,box-shadow .25s}
+.askpill:focus-within{border-color:var(--green);box-shadow:0 8px 24px rgba(0,177,79,.18)}
 .askpill .ic{width:40px;height:40px;border-radius:50%;background:var(--circle);display:grid;place-items:center;flex:0 0 auto}
 .askpill svg{width:19px;height:19px;stroke:var(--dark);fill:none;stroke-width:2.2;stroke-linecap:round}
-.askpill>span:nth-child(2){flex:1;min-width:0;color:#5A6B60;font-weight:700}
-.ailabel{background:var(--dark);color:#35E07F;border-radius:999px;padding:7px 12px;font-weight:900;font-size:12px;flex:0 0 auto}
+.askpill input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;color:var(--ink);font-weight:700;padding:8px 0}
+.askpill input::placeholder{color:#5A6B60;font-weight:700}
+.ailabel{background:var(--dark);color:#35E07F;border:0;border-radius:999px;padding:9px 13px;font-weight:900;font-size:12px;flex:0 0 auto;cursor:pointer;white-space:nowrap;overflow:hidden;max-width:46px;transition:max-width .45s cubic-bezier(.22,1,.36,1),padding .45s cubic-bezier(.22,1,.36,1),background .3s,color .3s,transform .18s}
+.ailabel span{display:inline-block;transition:opacity .2s,transform .35s cubic-bezier(.22,1,.36,1)}
+.askpill.typing .ailabel{max-width:132px;padding:10px 17px;background:var(--green);color:#fff}
+.askpill.typing .ailabel span{animation:askmorph .45s cubic-bezier(.22,1,.36,1)}
+.ailabel:active{transform:scale(.96)}
+@keyframes askmorph{0%{opacity:0;transform:translateY(7px) scale(.92)}100%{opacity:1;transform:none}}
 .balancecard{position:relative;background:var(--green);color:#fff;border-radius:26px;padding:22px;display:flex;align-items:center;gap:16px;box-shadow:0 14px 30px rgba(0,177,79,.25)}
 .netpill{position:absolute;top:22px;right:22px;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:999px;padding:5px 11px;font-size:11px;font-weight:900;white-space:nowrap;line-height:1.2}
 .balancecard small{color:#D8F5E4;font-weight:850}.balancecard .amt{font-size:38px;font-weight:900;letter-spacing:-.6px;margin:4px 0}
@@ -647,7 +654,7 @@ let user = store.get("user",null);
 let wallet = store.get("wallet",null);
 let balance = 0;
 let holdings = (wallet&&store.get("holdingsWallet",null)===wallet.address)?(store.get("holdings",{})||{}):{};
-let unknownHoldings = [];
+let unknownHoldings = (wallet&&store.get("holdingsWallet",null)===wallet.address)?(store.get("unknownHoldings",[])||[]):[];
 let walletLoaded = false;
 let balanceRefreshing=false, balanceError=false, balanceUpdatedAt=0, activeRpc=null, balanceRefreshQueued=false;
 let activity = store.get("activity",[]);
@@ -763,27 +770,49 @@ function displayName(){ return (user&&user.name)||"Tokay User"; }
 function username(){ return (user&&user.username)||"tokayuser"; }
 
 /* ---------- Real onchain balances (Solana mainnet) ---------- */
-async function rpc(method,params){
+function rpcEndpoints(){
   const endpoints=[];
   if(activeRpc) endpoints.push(activeRpc);
-  (CONFIG.SOLANA_RPCS||[CONFIG.SOLANA_RPC]).forEach(u=>{ if(!endpoints.includes(u)) endpoints.push(u); });
+  (CONFIG.SOLANA_RPCS||[CONFIG.SOLANA_RPC]).forEach(u=>{ if(u&&!endpoints.includes(u)) endpoints.push(u); });
+  return endpoints;
+}
+async function rpcAt(url,method,params){
+  const ctrl=("AbortController" in window)?new AbortController():null;
+  const timer=ctrl?setTimeout(()=>ctrl.abort(),9000):null;
+  try{
+    const r=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({jsonrpc:"2.0",id:1,method:method,params:params}),
+      signal:ctrl?ctrl.signal:undefined});
+    if(!r.ok) throw new Error("RPC "+r.status);
+    const j=await r.json();
+    if(j.error) throw new Error(j.error.message||"RPC error");
+    return j.result;
+  }finally{ if(timer) clearTimeout(timer); }
+}
+async function rpc(method,params){
   let lastErr=null;
-  for(const url of endpoints){
-    try{
-      const ctrl=("AbortController" in window)?new AbortController():null;
-      const timer=ctrl?setTimeout(()=>ctrl.abort(),9000):null;
-      const r=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({jsonrpc:"2.0",id:1,method:method,params:params}),
-        signal:ctrl?ctrl.signal:undefined});
-      if(timer) clearTimeout(timer);
-      if(!r.ok) throw new Error("RPC "+r.status);
-      const j=await r.json();
-      if(j.error) throw new Error(j.error.message||"RPC error");
-      activeRpc=url;
-      return j.result;
-    }catch(e){ lastErr=e; if(activeRpc===url) activeRpc=null; }
+  for(const url of rpcEndpoints()){
+    try{ const result=await rpcAt(url,method,params); activeRpc=url; return result; }
+    catch(e){ lastErr=e; if(activeRpc===url) activeRpc=null; }
   }
   throw lastErr||new Error("RPC unreachable");
+}
+/* Some public RPCs answer getBalance fine but block or empty-return
+   getTokenAccountsByOwner. An empty success is NOT proof of no tokens,
+   so token scans walk EVERY endpoint until one returns accounts. */
+async function tokenAccountsEverywhere(filter){
+  let lastErr=null, sawEmpty=false;
+  for(const url of rpcEndpoints()){
+    try{
+      const res=await rpcAt(url,"getTokenAccountsByOwner",
+        [wallet.address,filter,{encoding:"jsonParsed",commitment:"confirmed"}]);
+      const value=(res&&res.value)||[];
+      if(value.length){ activeRpc=url; return {accounts:value,checked:true}; }
+      sawEmpty=true;
+    }catch(e){ lastErr=e; }
+  }
+  if(sawEmpty) return {accounts:[],checked:true};
+  throw lastErr||new Error("Token accounts unreachable");
 }
 function solAmount(){ return Number(holdings.SOL)||0; }
 function balanceNoteText(home){
@@ -813,27 +842,56 @@ async function refreshWalletBalances(force){
     const lamports=await rpc("getBalance",[wallet.address,{commitment:"confirmed"}]);
     const sol=(lamports&&lamports.value?lamports.value:0)/1e9;
     if(sol>0) next.SOL=sol;
-    for(const programId of ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA","TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"]){
+    const prevHoldings=Object.assign({},holdings);
+    let tokenScanOk=false;
+    const seenAccounts=new Set();
+    const addAccount=acc=>{
+      const info=acc&&acc.account&&acc.account.data&&acc.account.data.parsed&&acc.account.data.parsed.info;
+      if(!info||!info.mint||!info.tokenAmount) return;
+      if(acc.pubkey){ if(seenAccounts.has(acc.pubkey)) return; seenAccounts.add(acc.pubkey); }
+      const amt=Number(info.tokenAmount.uiAmount!=null?info.tokenAmount.uiAmount
+        :(Number(info.tokenAmount.amount||0)/Math.pow(10,info.tokenAmount.decimals||0)));
+      if(!(amt>0)) return;
+      const t=mintMap[info.mint];
+      if(t&&t.symbol!=="SOL") next[t.symbol]=(next[t.symbol]||0)+amt;
+      else if(!t){
+        const u=unknown.find(x=>x.mint===info.mint);
+        if(u) u.amount+=amt;
+        else unknown.push({mint:info.mint,amount:amt,decimals:info.tokenAmount.decimals});
+      }
+    };
+    await Promise.all(["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA","TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"].map(async programId=>{
       try{
-        const res=await rpc("getTokenAccountsByOwner",[wallet.address,{programId:programId},{encoding:"jsonParsed",commitment:"confirmed"}]);
-        ((res&&res.value)||[]).forEach(acc=>{
-          const info=acc&&acc.account&&acc.account.data&&acc.account.data.parsed&&acc.account.data.parsed.info;
-          if(!info||!info.mint||!info.tokenAmount) return;
-          const amt=Number(info.tokenAmount.uiAmount||0);
-          if(!(amt>0)) return;
-          const t=mintMap[info.mint];
-          if(t) next[t.symbol]=(next[t.symbol]||0)+amt;
-          else unknown.push({mint:info.mint,amount:amt,decimals:info.tokenAmount.decimals});
-        });
-      }catch(e){ /* one token program failing should not hide the rest */ }
-    }
+        const scan=await tokenAccountsEverywhere({programId:programId});
+        tokenScanOk=true;
+        scan.accounts.forEach(addAccount);
+      }catch(e){ /* fall through to per-mint checks below */ }
+    }));
+    /* Mint-filtered checks for every known token (USDC first): these work
+       on RPCs that block the full program scan, and a checked-empty mint
+       is the only proof a previously held token is really gone. */
+    const checkedEmpty=new Set();
+    await Promise.all(TOKENS.filter(t=>t.mint&&t.symbol!=="SOL").map(async t=>{
+      try{
+        const scan=await tokenAccountsEverywhere({mint:t.mint});
+        tokenScanOk=true;
+        if(scan.accounts.length) scan.accounts.forEach(addAccount);
+        else checkedEmpty.add(t.symbol);
+      }catch(e){ /* unchecked: previous holding is kept below */ }
+    }));
+    /* Merge, never overwrite with empty on failure: keep a previously
+       known token unless a mint check proved it empty. */
+    Object.entries(prevHoldings).forEach(([sym,amt])=>{
+      if(sym!=="SOL"&&!(next[sym]>0)&&Number(amt)>0&&!checkedEmpty.has(sym)) next[sym]=Number(amt);
+    });
+    if(!tokenScanOk&&!unknown.length&&unknownHoldings.length) unknown.push(...unknownHoldings);
     const changed=JSON.stringify(next)!==JSON.stringify(holdings)||JSON.stringify(unknown)!==JSON.stringify(unknownHoldings);
     const prevKnown=store.get("lastKnownHoldings:"+wallet.address,null);
     holdings=next; unknownHoldings=unknown; walletLoaded=true; balanceError=false; balanceUpdatedAt=Date.now();
     store.set("lastKnownHoldings:"+wallet.address,next);
     if(prevKnown) notifyBalanceIncrease(prevKnown,next);
     checkIncomingTransactions();
-    balance=totalBalance(); store.set("holdings",holdings); store.set("holdingsWallet",wallet.address); store.set("balance",balance); renderDynamic();
+    balance=totalBalance(); store.set("holdings",holdings); store.set("unknownHoldings",unknownHoldings); store.set("holdingsWallet",wallet.address); store.set("balance",balance); renderDynamic();
     /* Modal lives outside <main>, so re-rendering Wallet behind the
        Send/Swap success sheet is safe and keeps asset rows current. */
     if(changed&&user&&currentPage==="wallet") softRerender();
@@ -2560,7 +2618,7 @@ function viewHome(){
     +'<div style="margin-left:auto;display:flex;gap:9px"><button class="iconbtn" onclick="openNotifications()" aria-label="Notifications">'+I.bell
     +(unread?'<span class="badge-dot" data-notif-badge>'+unread+'</span>':"")+'</button>'
     +'<button class="iconbtn" onclick="goPage(\'settings\')" aria-label="Settings">'+I.settings+'</button></div></div>'
-    +'<button class="askpill" onclick="goPage(\'chat\')"><span class="ic">'+I.search+'</span><span>Ask anything… chart, trade, send</span><span class="ailabel">AI</span></button>'
+    +'<div class="askpill" id="homeAskPill"><span class="ic">'+I.search+'</span><input id="homeAskInput" placeholder="Ask anything… chart, trade, send" autocomplete="off" oninput="homeAskInput(this)" onfocus="homeAskInput(this)" onblur="homeAskBlur(this)" onkeydown="if(event.key===\'Enter\')homeAskSubmit()"><button class="ailabel" id="homeAskBtn" onclick="homeAskSubmit()" aria-label="Ask Tokay"><span>AI</span></button></div>'
     +'<div class="balancecard rise tappable" onclick="goPage(\'wallet\')" role="button" aria-label="Open wallet"><span class="netpill">Solana mainnet</span><div><small>Available wallet</small>'
     +'<div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(totalBalance()))+'</div>'
     +'<p class="balnote plain" data-balance-note="home">'+balanceNoteText(true)+'</p>'
@@ -2582,6 +2640,22 @@ function viewHome(){
     +'<button class="tickerbtn" onclick="goPage(\'markets\');openTrade(\'BTC\')">BTC '+(btc.price==null?"—":fmtPrice(btc.price))+' <span class="'+pctClass(btc.change)+'">'+pct(btc.change)+'</span></button>'
     +'<span data-live style="align-self:center">● Prices may be delayed</span></div></div>'
     +'<button class="askbar" onclick="goPage(\'chat\')"><span>Ask Tokay Agent anything…</span><span class="sendpill">Send</span></button>';
+}
+function homeAskInput(input){
+  const pill=$("homeAskPill"), btn=$("homeAskBtn"); if(!pill||!btn) return;
+  const typing=!!(input&&input.value.trim());
+  if(typing!==pill.classList.contains("typing")){
+    pill.classList.toggle("typing",typing);
+    btn.innerHTML="<span>"+(typing?"Ask Tokay":"AI")+"</span>";
+  }
+}
+function homeAskBlur(input){ if(input&&!input.value.trim()) homeAskInput(input); }
+function homeAskSubmit(){
+  const input=$("homeAskInput"), text=input?input.value.trim():"";
+  if(!text){ if(input) input.focus(); return; }
+  if(input) input.value="";
+  goPage("chat");
+  setTimeout(()=>sendChat(text),90);
 }
 function setHomeRange(days){
   homeRange=days;
