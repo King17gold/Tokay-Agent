@@ -35,7 +35,7 @@ button{font:inherit;cursor:pointer}input,select,textarea{font:inherit}img{max-wi
 @keyframes phoneIn{from{opacity:0;transform:translateY(90px) rotate(-5deg)}to{opacity:1;transform:translateY(0) rotate(-5deg)}}
 .notch{width:82px;height:20px;background:#06150E;border-radius:999px;margin:-6px auto 12px}
 .ph-top{display:flex;align-items:center;gap:8px}.ph-top b{font-size:14px;display:block}.ph-top span{font-size:11px;color:var(--deep);font-weight:850}
-.bubble{margin-top:13px;background:var(--green);color:#fff;border-radius:17px 17px 5px 17px;padding:11px 13px;font-size:13px;font-weight:750;line-height:1.45;margin-left:34px;animation:up .6s .7s both}
+.phone .bubble{margin-top:13px;background:var(--green);color:#fff;border-radius:17px 17px 5px 17px;padding:11px 13px;font-size:13px;font-weight:750;line-height:1.45;margin-left:34px;animation:up .6s .7s both}
 .reply{margin-top:9px;background:#fff;border:1px solid #E7E1D1;border-radius:17px 17px 17px 5px;padding:11px 13px;font-size:13px;line-height:1.45;color:#284239;margin-right:26px;animation:up .6s .9s both}
 .chartcard{background:var(--dark);color:#fff;border-radius:19px;padding:14px}
 .phone .chartcard{margin-top:11px;animation:up .6s 1.1s both}
@@ -112,7 +112,7 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 <body>
 <div id="app"></div>
 <div id="modalRoot"></div>
-<div id="toast" style="position:fixed;left:50%;bottom:26px;transform:translate(-50%,80px);background:var(--dark);color:#fff;border-radius:999px;padding:13px 20px;font-weight:850;font-size:14px;box-shadow:0 16px 36px rgba(0,0,0,.3);opacity:0;transition:all .3s;z-index:200;max-width:92vw;text-align:center"></div>
+<div id="toast" style="position:fixed;left:50%;bottom:88px;transform:translate(-50%,80px);background:var(--dark);color:#fff;border-radius:999px;padding:13px 20px;font-weight:850;font-size:14px;box-shadow:0 16px 36px rgba(0,0,0,.3);opacity:0;transition:all .3s;z-index:300;max-width:92vw;text-align:center"></div>
 <style>
 #toast.show{transform:translate(-50%,0);opacity:1}
 /* Home */
@@ -158,12 +158,12 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 /* Chat */
 .chathead{display:flex;align-items:center;gap:11px;padding-bottom:14px;border-bottom:1px solid #E7E1D1}
 .onlinewrap{position:relative}.onlinedot{position:absolute;right:-2px;bottom:-2px;width:13px;height:13px;border-radius:50%;background:#2EE59D;border:3px solid var(--bg)}
-.chatlog{display:flex;flex-direction:column;gap:12px;padding:16px 0;min-height:340px}
-.msgrow{display:flex;gap:8px;align-items:flex-start;animation:up .45s both}.msgrow.me{justify-content:flex-end}
+.chatlog{display:flex;flex-direction:column;gap:12px;padding:16px 0 118px;min-height:340px}
+.msgrow{display:flex;gap:8px;align-items:flex-start;animation:none;opacity:1}.msgrow.me{justify-content:flex-end}
 .miniavatar{width:34px;height:34px;border-radius:12px;background:var(--green);display:grid;place-items:center;flex:0 0 auto;margin-top:2px}.miniavatar svg{width:21px;height:21px}
-.bubble{max-width:80%;background:var(--panel2);border:1px solid #E7E1D1;border-radius:20px 20px 20px 6px;padding:13px 15px;font-size:15px;line-height:1.55;color:#284239;box-shadow:0 5px 16px rgba(0,60,35,.05)}
+.bubble{max-width:80%;background:var(--panel2);border:1px solid #D8D2C2;border-radius:20px 20px 20px 6px;padding:13px 15px;font-size:15px;line-height:1.55;color:#10231A;font-weight:600;opacity:1;animation:none;box-shadow:0 5px 16px rgba(0,60,35,.05)}.bubble img.chatimg{display:block;max-width:min(320px,100%);border-radius:14px;margin-bottom:8px}
 .bubble.me{background:var(--green);color:#fff;border:0;border-radius:20px 20px 6px 20px;font-weight:650}
-.incard{max-width:86%;margin-left:42px;animation:up .5s both}
+.incard{max-width:86%;margin-left:42px;animation:none;opacity:1}.incard .bigchart .line{stroke-dasharray:100;stroke-dashoffset:0;animation:none}.attachpreview{display:none;align-items:center;gap:10px;background:#fff;border:1.5px solid #CFC7B2;border-radius:18px;padding:8px 12px;margin-bottom:8px;position:sticky;bottom:76px;z-index:51}.attachpreview.on{display:flex}.attachpreview img{width:44px;height:44px;object-fit:cover;border-radius:10px}.attachpreview span{flex:1;font-size:13px;font-weight:800;color:#10231A;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.micbtn.listening{background:var(--red);animation:pulse 1s infinite}.micbtn.listening svg{stroke:#fff}.sendpill:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}.qrtap{cursor:pointer;border:0;background:none;padding:0;display:block;margin:14px auto 4px}
 .incard .chartcard{padding:16px}.incard .price{font-size:27px}
 .statgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
 .stat{background:rgba(255,255,255,.07);border-radius:14px;padding:9px}.stat small{display:block;color:#A9BDB2;font-size:10px;font-weight:900}.stat b{font-size:14px;color:#fff}
@@ -174,7 +174,7 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .btnrow{display:flex;gap:9px;margin-top:13px;flex-wrap:wrap}.btnrow .btn{flex:1;min-width:130px}
 .typing{display:flex;gap:8px;align-items:center;color:#68776D;font-size:13px;font-weight:750}
 .dots{display:flex;gap:4px}.dots i{width:7px;height:7px;border-radius:50%;background:var(--green);animation:bounce 1s infinite}.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
-.composer{background:#fff;border:1.5px solid #CFC7B2;border-radius:999px;padding:6px;display:flex;align-items:center;gap:8px;box-shadow:0 8px 22px rgba(0,60,35,.07);position:sticky;bottom:14px}
+.composer{background:#fff;border:1.5px solid #CFC7B2;border-radius:999px;padding:6px;display:flex;align-items:center;gap:8px;box-shadow:0 8px 22px rgba(0,60,35,.07);position:sticky;bottom:14px;z-index:50}
 .composer input{flex:1;border:0;outline:none;background:none;font-size:15px;font-weight:650;min-width:0}
 .composer input::placeholder{color:#8A968E}
 .attach{width:42px;height:42px;border-radius:50%;background:var(--circle);display:grid;place-items:center;font-size:24px;color:var(--deep);border:0;flex:0 0 auto}
@@ -384,7 +384,7 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
  .mrow{grid-template-columns:1.4fr 1fr auto}.mrank,.volcell,.mini{display:none}
  .hero-chart{grid-template-columns:1fr}
  .quick{grid-template-columns:repeat(4,1fr)}
- .composer{bottom:88px}
+ .composer{bottom:88px}.attachpreview{bottom:150px}.chatlog{padding-bottom:176px}#toast{bottom:162px!important}
 }
 @media(max-width:480px){
  html,body{overflow-x:hidden}
@@ -454,7 +454,9 @@ const store = {
 function toast(msg,ms){ const t=$("toast"); if(!t) return; t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),ms||2600); }
 function hideToast(){ const t=$("toast"); if(t){ clearTimeout(t._h); t.classList.remove("show"); } }
 const fmtUsd = n => { if(!isFinite(n)) return "—"; const a=Math.abs(n); return (n<0?"-$":"$")+a.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:a>=1?2:6}); };
-const fmtPrice = n => { if(n==null||!isFinite(n)) return "—"; if(n>=100) return "$"+n.toLocaleString(undefined,{maximumFractionDigits:2}); if(n>=1) return "$"+n.toFixed(3); if(n>=0.01) return "$"+n.toFixed(5); return "$"+Number(n).toPrecision(4); };
+const fmtPrice = n => { if(n==null||!isFinite(n)) return "—"; if(n>=1) return "$"+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); if(n>=0.01) return "$"+Number(n).toFixed(4); return "$"+Number(n).toPrecision(4); };
+const cappedDailyCap = () => Math.max(0,Math.min(Number(settings.dailyCap)||0,Number(balance)||0));
+const fmtAmt2 = n => (isFinite(n)?Number(n):0).toFixed(2);
 const fmtBig = n => { if(n==null||!isFinite(n)) return "—"; const a=Math.abs(n),sg=n<0?"-$":"$"; if(a>=1e9) return sg+(a/1e9).toFixed(1)+"B"; if(a>=1e6) return sg+(a/1e6).toFixed(1)+"M"; if(a>=1e3) return sg+(a/1e3).toFixed(0)+"K"; return fmtUsd(n); };
 const pct = n => (n==null||!isFinite(n)) ? "—" : (n>=0?"▲ ":"▼ ")+Math.abs(Number(n)).toFixed(1)+"%";
 const pctClass = n => (n==null||!isFinite(n)) ? "" : (n>=0?"green":"red");
@@ -1173,8 +1175,9 @@ async function gt(path){
 function normPool(p,included){
   const a=(p&&p.attributes)||{}, rel=(p&&p.relationships)||{};
   const baseId=rel.base_token&&rel.base_token.data&&rel.base_token.data.id;
+  const quoteId=rel.quote_token&&rel.quote_token.data&&rel.quote_token.data.id;
   const dexId=rel.dex&&rel.dex.data&&rel.dex.data.id;
-  const base=included&&baseId?included[baseId]:null, dexEnt=included&&dexId?included[dexId]:null;
+  const base=included&&baseId?included[baseId]:null, dexEnt=included&&dexId?included[dexId]:null, quote=included&&quoteId?included[quoteId]:null;
   return { name:a.name||"Pool", address:a.address||"",
     price:parseFloat(a.base_token_price_usd),
     change24:parseFloat(a.price_change_percentage&&a.price_change_percentage.h24),
@@ -1184,6 +1187,8 @@ function normPool(p,included){
     fdv:parseFloat(a.fdv_usd),
     image:(base&&base.attributes&&base.attributes.image_url)||"",
     tokenName:(base&&base.attributes&&base.attributes.name)||"",
+    baseSymbol:(base&&base.attributes&&base.attributes.symbol)||"",
+    quoteSymbol:(quote&&quote.attributes&&quote.attributes.symbol)||"",
     dex:(dexEnt&&dexEnt.attributes&&dexEnt.attributes.name)||dexId||"" };
 }
 function includedMap(j){ const m={}; (j.included||[]).forEach(x=>{m[x.id]=x;}); return m; }
@@ -1192,9 +1197,9 @@ async function dexTrendingPools(force){
   if(!force&&cached&&cached.pools&&cached.pools.length&&Date.now()-cached.at<5*60*1000)
     return {pools:cached.pools,stale:false,at:cached.at};
   try{
-    const j=await gt("/networks/solana/trending_pools?include=base_token,dex&page=1");
+    const j=await gt("/networks/solana/trending_pools?include=base_token,quote_token,dex&page=1");
     const inc=includedMap(j);
-    const pools=(j.data||[]).map(x=>normPool(x,inc)).filter(x=>x.name).slice(0,5);
+    const pools=(j.data||[]).map(x=>normPool(x,inc)).filter(x=>x.name).slice(0,20);
     if(!pools.length) throw new Error("No pools returned");
     store.set("dexTrending2",{at:Date.now(),pools:pools});
     return {pools:pools,stale:false,at:Date.now()};
@@ -1204,8 +1209,9 @@ async function dexTrendingPools(force){
   }
 }
 async function tokenTopPools(mint){
-  const j=await gt("/networks/solana/tokens/"+encodeURIComponent(mint)+"/pools?page=1");
-  return (j.data||[]).map(x=>normPool(x)).sort((a,b)=>(b.liquidity||0)-(a.liquidity||0));
+  const j=await gt("/networks/solana/tokens/"+encodeURIComponent(mint)+"/pools?include=base_token,quote_token,dex&page=1");
+  const inc=includedMap(j);
+  return (j.data||[]).map(x=>normPool(x,inc)).sort((a,b)=>(b.liquidity||0)-(a.liquidity||0));
 }
 function agoText(at){ if(!at) return ""; const sec=Math.max(0,Math.round((Date.now()-at)/1000));
   return sec<8?"just now":sec<60?sec+"s ago":Math.round(sec/60)+"m ago"; }
@@ -1234,7 +1240,7 @@ async function loadDexTrending(force){
   try{
     const res=await dexTrendingPools(force);
     if(!$("dexTrending2")) return;
-    $("dexTrending2").innerHTML=dexPoolRows(res.pools,res.at)
+    $("dexTrending2").innerHTML=dexPoolRows(res.pools.slice(0,8),res.at)
       +(res.stale?'<p class="hint" style="padding:8px 0">Showing the last loaded pools — live DEX data is unreachable right now.</p>':"");
   }catch(e){
     if(!$("dexTrending2")) return;
@@ -1356,7 +1362,7 @@ function sparkSvg(pts,w,h,cls){
   const step=Math.max(1,Math.floor(pts.length/48)),sample=[];
   for(let i=0;i<pts.length;i+=step) sample.push(pts[i]);
   if(sample[sample.length-1]!==pts[pts.length-1]) sample.push(pts[pts.length-1]);
-  const pts2=sample.map((p,i)=>[((i/(sample.length-1))*w).toFixed(1),(h-4-((p-min)/range)*(h-10)).toFixed(1)]);
+  const pts2=sample.map((p,i)=>[(2+(i/(sample.length-1))*(w-4)).toFixed(1),(h-4-((p-min)/range)*(h-10)).toFixed(1)]);
   const d=pts2.map(p=>p[0]+","+p[1]).join(" L");
   return '<svg class="'+(cls||"spark")+'" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none"><path class="area" d="M0,'+h+' L'+d+' L'+w+','+h+' Z"/><path class="line" pathLength="100" d="M'+d+'"/></svg>';
 }
@@ -1990,59 +1996,134 @@ async function drawHomeChart(days){
 </script>
 <script>
 /* ---------- Chat agent ---------- */
+let pendingAttachment=null, lastChatPlan=null, chatScrollBottomPending=false;
 function viewChat(){
   return '<div class="chathead"><div class="onlinewrap">'+logoMark()+'<span class="onlinedot"></span></div>'
     +'<div style="flex:1"><b style="font-size:17px">Tokay Agent</b><div style="color:var(--deep);font-weight:800;font-size:12px">● Online · <span data-live>prices may be delayed</span></div></div>'
     +'<button class="iconbtn" onclick="newChat()" aria-label="New chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>'
     +'<button class="iconbtn" onclick="goPage(\'settings\')" aria-label="Settings">'+I.settings+'</button></div>'
-    +'<div class="chips">'+["SOL chart","Why is BONK pumping?","What's hot on Solana","Is BONK safe?","My wallet","Copy a bot","Trending coins"].map((c,i)=>'<button class="chip'+(i===0?" on":"")+'" onclick="askChip(this)">'+c+'</button>').join("")+'</div>'
+    +'<div class="chips">'+["SOL chart","Why is BONK pumping?","What's hot on Solana","Is BONK safe?","My wallet","Copy a bot","Trending coins"].map(c=>'<button class="chip" onclick="askChip(this)">'+c+'</button>').join("")+'</div>'
     +'<div class="chatlog" id="chatlog">'+(chatHtml||chatWelcomeHtml())+'</div>'
-    +'<div class="composer"><button class="attach" onclick="toast(\'Attach a chart screenshot or paste a wallet address.\')" aria-label="Attach">+</button>'
-    +'<input id="chatInput" placeholder="Ask anything… chart, trade, send" onkeydown="if(event.key===\'Enter\')sendChat()">'
-    +'<button class="micbtn" onclick="voiceInput()" aria-label="Voice">'+I.mic+'</button>'
-    +'<button class="sendpill" onclick="sendChat()">Send</button></div>';
+    +'<div class="attachpreview" id="attachPreview"></div>'
+    +'<div class="composer"><button class="attach" onclick="document.getElementById(\'chatFile\').click()" aria-label="Attach image">+</button>'
+    +'<input type="file" id="chatFile" accept="image/*" class="hidden" onchange="attachChatImage(this)">'
+    +'<input id="chatInput" placeholder="Ask anything… chart, trade, send" oninput="updateSendState()" onkeydown="if(event.key===\'Enter\')sendChat()">'
+    +'<button class="micbtn" id="micBtn" onclick="voiceInput()" aria-label="Voice input">'+I.mic+'</button>'
+    +'<button class="sendpill" id="chatSend" disabled onclick="sendChat()">Send</button></div>';
 }
 function chatWelcomeHtml(){
   return '<div class="msgrow noanim"><div class="miniavatar">'+tMarkSvg+'</div><div class="bubble" style="animation:none;opacity:1">'
     +"Yo, I am <b>Tokay Agent</b> — your personal crypto agent. Ask me for prices, charts, news, research, or tell me a trade with your risk rules. I can also prepare an <b>OwoMint checkout</b> so anyone can pay you in any Solana token. Say <b>help</b> to see everything, or tap a chip above."
     +'</div></div>';
 }
+function updateSendState(){
+  const input=$("chatInput"), btn=$("chatSend"); if(!btn) return;
+  btn.disabled=!((input&&input.value.trim())||pendingAttachment);
+}
+function syncChatHtml(){ const log=$("chatlog"); if(log) chatHtml=log.innerHTML; }
+function scrollChatToBottom(){
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    window.scrollTo({top:document.documentElement.scrollHeight,behavior:"smooth"});
+  }));
+}
 function initChat(){
   chatStarted=true;
   const log=$("chatlog");
   if(log&&!log.innerHTML.trim()){ log.innerHTML=chatWelcomeHtml(); }
-  if(log) chatHtml=log.innerHTML;
+  if(log){
+    chatHtml=log.innerHTML;
+    log.querySelectorAll("[data-qr]").forEach(el=>drawQR(el.id,el.dataset.qr,196));
+  }
+  renderAttachPreview(); updateSendState();
+  /* Returning to Chat keeps the saved scroll position (goPage restores it);
+     only new messages/typing scroll to the bottom. */
 }
-function newChat(){ chatStarted=false; chatHtml=""; goPage("chat",true); }
-function askChip(el){ document.querySelectorAll(".chips .chip").forEach(c=>c.classList.remove("on")); el.classList.add("on"); sendChat(el.textContent.trim()); }
+function newChat(){
+  chatStarted=false; chatHtml=""; pendingAttachment=null; lastChatPlan=null;
+  if(window._plans) window._plans={};
+  pageScroll.chat=0;
+  goPage("chat",true);
+  toast("New chat started.");
+  const input=$("chatInput"); if(input) input.focus();
+}
+function askChip(el){
+  document.querySelectorAll(".chips .chip").forEach(c=>c.classList.remove("on"));
+  el.classList.add("on");
+  sendChat(el.textContent.trim());
+}
+function renderAttachPreview(){
+  const el=$("attachPreview"); if(!el) return;
+  if(!pendingAttachment){ el.className="attachpreview"; el.innerHTML=""; updateSendState(); return; }
+  el.className="attachpreview on";
+  el.innerHTML='<img src="'+pendingAttachment.dataUrl+'" alt="Attached image"><span>'+esc(pendingAttachment.name)+'</span>'
+    +'<button class="closebtn" onclick="pendingAttachment=null;renderAttachPreview()" aria-label="Remove attachment">×</button>';
+  updateSendState();
+}
+function attachChatImage(input){
+  const file=input.files&&input.files[0]; input.value="";
+  if(!file) return;
+  if(!/^image\//.test(file.type)){ toast("Attach an image file — chart screenshots work best.",4000); return; }
+  const reader=new FileReader();
+  reader.onerror=()=>toast("That image could not be read. Try another one.",4000);
+  reader.onload=()=>{
+    const img=new Image();
+    img.onerror=()=>toast("That image could not be read. Try another one.",4000);
+    img.onload=()=>{
+      const scale=Math.min(1,900/Math.max(img.width,img.height));
+      const c=document.createElement("canvas");
+      c.width=Math.max(1,Math.round(img.width*scale)); c.height=Math.max(1,Math.round(img.height*scale));
+      c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+      pendingAttachment={name:file.name,dataUrl:c.toDataURL("image/jpeg",0.82)};
+      renderAttachPreview();
+      toast("Image attached. Add a message or tap Send.",3500);
+      const ci=$("chatInput"); if(ci) ci.focus();
+    };
+    img.src=reader.result;
+  };
+  reader.readAsDataURL(file);
+}
 function voiceInput(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR){ toast("Voice input is not supported in this browser. Type your message instead."); return; }
-  const rec=new SR(); rec.lang="en-US";
-  rec.onresult=e=>{ const text=e.results[0][0].transcript; $("chatInput").value=text; sendChat(); };
-  rec.onerror=()=>toast("I could not hear that. Try again.");
-  rec.start(); toast("Listening…");
+  const btn=$("micBtn"), input=$("chatInput");
+  if(!SR){ toast("Voice input is not supported in this browser. Type your message instead.",4500); return; }
+  const rec=new SR(); rec.lang="en-US"; rec.interimResults=true;
+  const stop=()=>{ if(btn){btn.classList.remove("listening");btn.setAttribute("aria-label","Voice input");}
+    if(input&&input.placeholder==="Listening… speak now") input.placeholder="Ask anything… chart, trade, send"; };
+  rec.onstart=()=>{ if(btn){btn.classList.add("listening");btn.setAttribute("aria-label","Listening");}
+    if(input) input.placeholder="Listening… speak now"; toast("Listening… speak now.",3000); };
+  rec.onresult=e=>{
+    let text=""; for(const r of e.results) text+=r[0].transcript;
+    if(input){ input.value=text; updateSendState(); }
+    if(e.results[e.results.length-1].isFinal){ stop(); if(text.trim()) sendChat(); }
+  };
+  rec.onerror=e=>{ stop(); toast(e&&e.error==="not-allowed"
+    ? "Microphone permission is blocked. Allow it in your browser, or type instead."
+    : "I could not hear that. Tap the mic and try again.",4500); };
+  rec.onend=stop;
+  try{ rec.start(); }catch(e){ stop(); toast("Voice input could not start. Type your message instead.",4500); }
 }
-function addUser(text){
+function addUser(text,attachment){
   const log=$("chatlog"); if(!log) return;
-  log.insertAdjacentHTML("beforeend",'<div class="msgrow me"><div class="bubble me">'+esc(text)+'</div></div>');
-  if(log.lastElementChild&&log.lastElementChild.scrollIntoView)log.lastElementChild.scrollIntoView({behavior:"smooth",block:"end"});
+  const img=attachment?'<img class="chatimg" src="'+attachment.dataUrl+'" alt="Attached image: '+esc(attachment.name)+'">':"";
+  log.insertAdjacentHTML("beforeend",'<div class="msgrow me"><div class="bubble me">'+img+(text?esc(text):"")+'</div></div>');
+  chatHtml=log.innerHTML; scrollChatToBottom();
 }
 function addAgent(html){
   const log=$("chatlog"); if(!log) return;
   log.insertAdjacentHTML("beforeend",'<div class="msgrow"><div class="miniavatar">'+tMarkSvg+'</div><div class="bubble">'+html+'</div></div>');
-  if(log.lastElementChild&&log.lastElementChild.scrollIntoView)log.lastElementChild.scrollIntoView({behavior:"smooth",block:"end"});
+  chatHtml=log.innerHTML; scrollChatToBottom();
 }
 function addCard(html){
   const log=$("chatlog"); if(!log) return;
   log.insertAdjacentHTML("beforeend",'<div class="incard">'+html+'</div>');
-  if(log.lastElementChild&&log.lastElementChild.scrollIntoView)log.lastElementChild.scrollIntoView({behavior:"smooth",block:"end"});
+  chatHtml=log.innerHTML; scrollChatToBottom();
 }
 function showTyping(){
   const log=$("chatlog"); if(!log) return null;
+  const old=$("typingRow"); if(old) old.remove();
   const d=document.createElement("div"); d.className="typing"; d.id="typingRow";
   d.innerHTML='<div class="miniavatar">'+tMarkSvg+'</div><div class="dots"><i></i><i></i><i></i></div> Tokay Agent is checking live data…';
-  log.appendChild(d); if(d.scrollIntoView)d.scrollIntoView({behavior:"smooth",block:"end"}); return d;
+  log.appendChild(d); scrollChatToBottom(); return d;
 }
 function findTokenIn(text){
   const up=" "+String(text||"").toUpperCase()+" ";
@@ -2053,13 +2134,24 @@ const numAfter=(low,keys)=>{ for(const k of keys){ const m=low.match(new RegExp(
 async function sendChat(preset){
   const input=$("chatInput");
   const text=(preset||(input?input.value:"")||"").trim();
-  if(!text) return;
+  const attachment=preset?null:pendingAttachment;
+  if(!text&&!attachment) return;
   if(input) input.value="";
-  addUser(text);
+  if(attachment){ pendingAttachment=null; renderAttachPreview(); }
+  updateSendState();
+  addUser(text,attachment);
+  if(attachment){
+    const typing0=showTyping();
+    await new Promise(r=>setTimeout(r,350));
+    if(typing0) typing0.remove();
+    addAgent("Image attached. <b>Reading chart images is coming soon</b> — I cannot analyse the picture yet. Tell me the token and timeframe in words and I will pull the live CoinGecko chart and explain it.");
+    if(!text) return;
+  }
   const typing=showTyping();
   try{ await agentReply(text); }
   catch(e){ addAgent("Something went wrong checking that. Try again in a moment."); }
   if(typing) typing.remove();
+  syncChatHtml();
 }
 async function agentReply(raw){
   const text=String(raw||"").trim(), low=text.toLowerCase();
@@ -2091,12 +2183,12 @@ async function agentReply(raw){
         :liq<250000?"<b>Moderate liquidity.</b> Tradable, but still thin — use small size and expect slippage."
         :"<b>Healthier liquidity</b> for a Solana DEX token. Slippage should be lower, but liquidity alone does not make a token safe.";
       const churn=(top.volume24&&liq&&top.volume24>liq*3)?"<br>24h volume is over 3x the liquidity — lots of churn, so moves can reverse quickly.":"";
-      addAgent("Liquidity check for <b>"+esc(label)+"</b> — biggest pool <b>"+esc(top.name)+"</b>"+(top.dex?" on "+esc(top.dex):"")
+      addAgent("<b>Liquidity-only check</b> for <b>"+esc(label)+"</b> — biggest Solana DEX pool <b>"+esc(top.name)+"</b>"+(top.dex?" on "+esc(top.dex):"")+" (CoinGecko on-chain / GeckoTerminal, same pool source as Trending on Solana DEX)"
         +":<br>• Price "+fmtPrice(top.price)+" (<span class='"+pctClass(top.change24)+"'>"+pct(top.change24)+"</span> 24h)"
         +"<br>• Liquidity <b>"+fmtBig(liq)+"</b> · 24h volume "+fmtBig(top.volume24)
         +(isFinite(top.fdv)?"<br>• Fully diluted value "+fmtBig(top.fdv):"")
         +"<br>"+read+churn
-        +"<br>This is a liquidity read from CoinGecko on-chain data, not a safety guarantee. Always check the mint, holders and contract before buying.");
+        +"<br>Liquidity only — this does not check holders, mint authority or contract. Not a safety guarantee; check those before buying.");
     }catch(e){
       addAgent("I could not load DEX pool data for <b>"+esc(label)+"</b> right now. Try again in a moment — and do not buy on hype alone.");
     }
@@ -2105,8 +2197,13 @@ async function agentReply(raw){
   if(/(trending pools|dex trending|trending on (the )?dex|what'?s hot on solana|hot on solana|solana dex)/.test(low)){
     try{
       const res=await dexTrendingPools();
-      addAgent("Trending on Solana DEX right now (CoinGecko on-chain data):<br>"
-        +res.pools.map((x,i)=>(i+1)+". <b>"+esc(x.name)+"</b> "+fmtPrice(x.price)
+      const hot=res.pools.filter(x=>{
+          const q=String(x.quoteSymbol||"").toUpperCase();
+          return ["SOL","WSOL","USDC","USDT"].includes(q)||/\/(SOL|WSOL|USDC|USDT)\b/i.test(x.name||"");
+        }).sort((a,b)=>(b.volume24||0)-(a.volume24||0)).slice(0,5);
+      if(!hot.length) throw new Error("No Solana pairs returned");
+      addAgent("Trending Solana pairs on DEX, sorted by 24h volume (CoinGecko on-chain data · updated "+agoText(res.at)+(res.stale?", last loaded":"")+"): <br>"
+        +hot.map((x,i)=>(i+1)+". <b>"+esc(x.name)+"</b> "+fmtPrice(x.price)
           +" <span class='"+pctClass(x.change24)+"'>"+pct(x.change24)+"</span> · liquidity "+fmtBig(x.liquidity)
           +" · 24h volume "+fmtBig(x.volume24)).join("<br>")
         +"<br>Trending does not mean safe — ask me <b>is it safe</b> with a mint address and I will check the pool before you ape.");
@@ -2147,15 +2244,14 @@ async function agentReply(raw){
     return;
   }
   if(/(payment link|checkout|owomint|get paid|invoice)/.test(low)){
+    await refreshMarkets();
     const amtM=text.replace(/,/g,"").match(/([\d.]+)/);
     const amount=amtM?parseFloat(amtM[1]):50000;
     const cur=/\$|usd/.test(low)?"USD":"NGN";
-    const link=makePaymentLink(amount,cur,"Payment to "+displayName());
+    const link=makePaymentLink(amount,cur,"");
     addAgent("Your <b>OwoMint checkout</b> is ready. Share this link and anyone can pay you in any Solana token at the live CoinGecko rate.");
-    addCard('<div class="plancard"><h4>Pay '+(cur==="NGN"?"₦":"$")+amount.toLocaleString()+' to '+esc(displayName())+'</h4><p style="word-break:break-all">'+esc(link.page)+'</p>'
-      +'<div class="qrbox" id="chatQr" style="margin:14px auto 4px"></div>'
-      +'<div class="btnrow"><button class="btn" onclick="copyText(\''+esc(link.page)+'\')">Copy link</button><button class="btn ghost" onclick="openPaymentLink()">Create another</button></div></div>');
-    drawQR("chatQr",link.solanaUrl,196);
+    addCard(paymentCardHtml(link));
+    drawQR(link.qrId,link.solanaUrl,196);
     return;
   }
   if(/(my wallet|balance|portfolio|holdings)/.test(low)){
@@ -2163,7 +2259,7 @@ async function agentReply(raw){
     const rows=Object.entries(holdings).map(([sym,amt])=>{ const t=tokenBy(sym);
       return "• <b>"+sym+"</b> "+Number(amt).toLocaleString(undefined,{maximumFractionDigits:4})+" ≈ "+fmtUsd(amt*t.price); }).join("<br>");
     addAgent(balance>0
-      ? "Your wallet <b>"+esc(shortAddr(wallet.address))+"</b> holds <b>"+fmtUsd(balance)+"</b>:<br>"+rows+"<br>Risk guard: max "+settings.maxLev+"x, risk "+settings.riskPct+"% per trade, daily cap "+fmtUsd(settings.dailyCap)+"."
+      ? "Your wallet <b>"+esc(shortAddr(wallet.address))+"</b> holds <b>"+fmtUsd(balance)+"</b>:<br>"+rows+"<br>Risk guard: max "+settings.maxLev+"x, risk "+settings.riskPct+"% per trade, daily loss cap "+fmtUsd(cappedDailyCap())+" (capped at your balance)."
       : "Your wallet <b>"+esc(shortAddr(wallet.address))+"</b> is empty — <b>$0.00</b>. No funds yet. Add funds to get started, then I can size trades from your real balance.");
     addCard('<div class="plancard"><h4>Wallet</h4><p>'+esc(wallet.address)+'</p><div class="btnrow"><button class="btn" onclick="goPage(\'wallet\')">Open wallet</button><button class="btn ghost" onclick="openAddFunds()">Add funds</button></div></div>');
     return;
@@ -2188,7 +2284,7 @@ async function agentReply(raw){
     const tp=numAfter(low,["tp","take profit","take-profit"])||8;
     const sl=numAfter(low,["sl","stop loss","stop-loss"])||3;
     const plan=buildPlan(token,side||"long",riskPct,lev,tp,sl);
-    addAgent("Here is your plan, "+esc(displayName())+". Risk guard checked it against your Settings — max "+settings.maxLev+"x, daily cap "+fmtUsd(settings.dailyCap)+".");
+    addAgent("Here is your plan, "+esc(displayName())+". Risk guard checked it against your Settings — max "+settings.maxLev+"x, daily loss cap "+fmtUsd(cappedDailyCap())+" (capped at your balance).");
     addCard(planCardHtml(plan));
     return;
   }
@@ -2200,48 +2296,109 @@ async function agentReply(raw){
         :token.change>=0?"Volume is healthy and the trend is steady. A clean break of resistance would confirm strength."
         :"Sellers are in control right now. Waiting for support to hold is the safer play.")
       +" Want a trade plan? Say <b>long "+token.symbol+", risk "+settings.riskPct+"%, "+settings.maxLev+"x, TP 8%, SL 3%</b>.");
-    const pts=await chartPoints(token,7);
-    addCard(chartCardHtml(token,pts,"7D"));
     return;
   }
   if(/(chart|price|show|sol|btc|bonk|jup|wif|popcat|ray|usdc)/.test(low)){
     await refreshMarkets();
     const daysM=low.match(/(\d+)\s*d/); const days=daysM?Math.min(90,parseInt(daysM[1])):7;
     const pts=await chartPoints(token,days);
-    addAgent("Here is <b>"+token.symbol+"</b> over "+days+" days, "+esc(displayName())+". It is at <b>"+fmtPrice(token.price)+"</b>, <span class='"+pctClass(token.change)+"'>"+pct(token.change)+"</span> in 24h. "
-      +(token.change>=0?"Trending up — wait for a clean break or use a small position first.":"Under pressure — patience beats catching a falling knife."));
+    const rangePct=pts.length>1&&pts[0]?((pts[pts.length-1]-pts[0])/pts[0]*100):token.change;
+    addAgent("Here is <b>"+token.symbol+"</b> over "+days+" days, "+esc(displayName())+". It is at <b>"+fmtPrice(token.price)+"</b>, <span class='"+pctClass(rangePct)+"'>"+pct(rangePct)+"</span> over "+days+"D (<span class='"+pctClass(token.change)+"'>"+pct(token.change)+"</span> in 24h). "
+      +(rangePct>=0?"Trending up over this range — wait for a clean break or use a small position first.":"Under pressure over this range — patience beats catching a falling knife."));
     addCard(chartCardHtml(token,pts,days+"D"));
     return;
   }
   addAgent("I can help with charts, prices, trending tokens, your wallet, trade plans with TP/SL, copying verified traders, and OwoMint payment links. Try <b>SOL chart</b> or say <b>help</b>.");
 }
+function rangeChangePct(pts){ return (pts&&pts.length>1&&pts[0])?((pts[pts.length-1]-pts[0])/pts[0]*100):null; }
 function chartCardHtml(token,pts,label){
+  const rangePct=rangeChangePct(pts);
+  const shownPct=rangePct==null?token.change:rangePct;
   return '<div class="chartcard"><small>'+token.symbol+' / USD · '+label+'</small>'
-    +'<div class="price">'+fmtPrice(token.price)+' <span class="'+(token.change>=0?"up":"")+'" style="'+(token.change<0?"color:#FF8FA3":"")+'">'+pct(token.change)+'</span></div>'
+    +'<div class="price">'+fmtPrice(token.price)+' <span class="'+(shownPct>=0?"up":"")+'" style="'+(shownPct<0?"color:#FF8FA3":"")+'">'+pct(shownPct)+'</span> <small>'+label+' change</small></div>'
     +sparkSvg(pts,520,90,"bigchart")
-    +'<div class="statgrid"><div class="stat"><small>24H VOLUME</small><b>'+fmtBig(token.volume)+'</b></div>'
-    +'<div class="stat"><small>LIQUIDITY</small><b>'+(token.volume>1e8?"Healthy":"Watch it")+'</b></div>'
+    +'<div class="statgrid"><div class="stat"><small>24H CHANGE</small><b>'+pct(token.change)+'</b></div>'
+    +'<div class="stat"><small>24H VOLUME</small><b>'+fmtBig(token.volume)+'</b></div>'
     +'<div class="stat"><small>RISK</small><b>'+(Math.abs(token.change)>10?"High":Math.abs(token.change)>4?"Medium":"Low")+'</b></div></div>'
-    +'<div class="btnrow"><button class="btn" onclick="openTrade(\''+token.symbol+'\')">Trade '+token.symbol+'</button>'
-    +'<button class="btn ghost" onclick="sendChat(\'Why is '+token.symbol+' moving?\')">Explain simply</button></div></div>';
+    +'<div class="btnrow"><button class="btn" onclick="openTradeFromChart(\''+token.symbol+'\')">Trade '+token.symbol+'</button>'
+    +'<button class="btn ghost" onclick="explainToken(\''+token.symbol+'\',\''+label+'\')">Explain simply</button></div></div>';
+}
+function openTradeFromChart(symbol){
+  if(lastChatPlan&&lastChatPlan.token===String(symbol).toUpperCase()) openTrade(symbol,lastChatPlan);
+  else openTrade(symbol);
+}
+async function explainToken(symbol,label){
+  const token=tokenBy(symbol);
+  addUser("Explain "+token.symbol+(label?" ("+label+" chart)":"")+" simply");
+  const typing=showTyping();
+  try{
+    await refreshMarkets();
+    const dir=token.change>=0?"up":"down";
+    addAgent("In plain English: <b>"+token.symbol+"</b> is at <b>"+fmtPrice(token.price)+"</b>, "+dir+" <span class='"+pctClass(token.change)+"'>"+pct(token.change)+"</span> in 24h, with "+fmtBig(token.volume)+" traded. "
+      +(token.change>=8?"That is a strong move — momentum is hot, so size carefully and respect your stop-loss."
+        :token.change>=0?"The trend is steady. A clean break of resistance would confirm strength."
+        :"Sellers are in control right now. Waiting for support to hold is the safer play.")
+      +" I have not added another chart — the one above is the picture. Want a plan? Say <b>long "+token.symbol+", risk "+settings.riskPct+"%, "+settings.maxLev+"x, TP 8%, SL 3%</b>.");
+  }catch(e){ addAgent("I could not refresh "+token.symbol+" just now. Try again in a moment."); }
+  if(typing) typing.remove();
+  syncChatHtml();
+}
+function paymentCardHtml(link){
+  window._payLinks=window._payLinks||{}; window._payLinks[link.qrId]=link;
+  const rateLine=link.currency==="NGN"
+    ? "Rate ₦"+Math.round(link.ngnRate).toLocaleString()+" / $1 · ≈ "+fmtUsd(link.usd)+" · ≈ "+link.solAmount.toFixed(6)+" SOL"
+    : "≈ ₦"+Math.round(link.usd*link.ngnRate).toLocaleString()+" at ₦"+Math.round(link.ngnRate).toLocaleString()+" / $1 · ≈ "+link.solAmount.toFixed(6)+" SOL";
+  return '<div class="plancard"><h4>Pay '+(link.currency==="NGN"?"₦":"$")+link.amount.toLocaleString()+' to '+esc(displayName())+'</h4>'
+    +(link.description?'<p>'+esc(link.description)+'</p>':"")
+    +'<p>'+rateLine+'</p>'
+    +'<p style="word-break:break-all">'+esc(link.page)+'</p>'
+    +'<button class="qrtap" onclick="enlargeQr(\''+link.qrId+'\')" aria-label="Enlarge QR code"><span class="qrbox" id="'+link.qrId+'" data-qr="'+esc(link.solanaUrl)+'" style="margin:0"></span></button>'
+    +'<p style="text-align:center">Tap QR to enlarge · No expiry on the link — the SOL amount is fixed at creation, so its fiat value moves with the SOL price.</p>'
+    +'<div class="btnrow"><button class="btn" onclick="copyText(\''+esc(link.page)+'\')">Copy link</button>'
+    +'<button class="btn ghost" onclick="openPaymentLink('+link.amount+',\''+link.currency+'\',\''+esc(link.description||"").replace(/'/g,"\\'")+'\')">Create another</button></div></div>';
+}
+function enlargeQr(qrId){
+  const link=(window._payLinks||{})[qrId]; if(!link) return;
+  openModal(modalHead("Scan to pay","Pay "+(link.currency==="NGN"?"₦":"$")+link.amount.toLocaleString()+" to "+displayName())
+    +'<div class="qrbox" id="bigQr" style="width:min(320px,86vw);height:auto;aspect-ratio:1"></div>'
+    +'<p class="hint" style="text-align:center">No expiry — SOL amount fixed at creation; fiat value moves with SOL price.</p>'
+    +'<button class="btn primary block" onclick="closeModal()">Done</button>');
+  drawQR("bigQr",link.solanaUrl,288);
 }
 function buildPlan(token,side,riskPct,lev,tpPct,slPct){
   const dir=side==="long"?1:-1, entry=token.price;
-  const riskAmount=balance*riskPct/100;
-  const notional=riskAmount/(slPct/100);
-  const margin=notional/lev;
-  return {token:token.symbol,side:side,lev:lev,riskPct:riskPct,tpPct:tpPct,slPct:slPct,entry:entry,
+  const riskAmount=Math.min(balance*riskPct/100,cappedDailyCap()||balance*riskPct/100,balance);
+  const effRiskPct=balance>0?(riskAmount/balance*100):riskPct;
+  const rawNotional=slPct>0?riskAmount/(slPct/100):0;
+  const margin=Math.round((lev>0?rawNotional/lev:0)*100)/100;
+  const notional=margin*lev;
+  return {token:token.symbol,side:side,lev:lev,riskPct:Math.round(effRiskPct*100)/100,tpPct:tpPct,slPct:slPct,entry:entry,
+    tpPrice:entry*(1+dir*tpPct/100),slPrice:entry*(1-dir*slPct/100),
+    riskAmount:Math.round(notional*(slPct/100)*10000)/10000,notional:notional,margin:margin,maxGain:notional*tpPct/100};
+}
+function buildPlanFromMargin(token,side,margin,lev,tpPct,slPct){
+  const dir=side==="long"?1:-1, entry=token.price;
+  const notional=margin*lev;
+  const riskAmount=notional*(slPct/100);
+  return {token:token.symbol,side:side,lev:lev,
+    riskPct:balance>0?Math.round((riskAmount/balance*100)*100)/100:0,
+    tpPct:tpPct,slPct:slPct,entry:entry,
     tpPrice:entry*(1+dir*tpPct/100),slPrice:entry*(1-dir*slPct/100),
     riskAmount:riskAmount,notional:notional,margin:margin,maxGain:notional*tpPct/100};
 }
 function planCardHtml(plan){
+  lastChatPlan=plan;
   const id="plan"+Math.random().toString(36).slice(2,8);
   window._plans=window._plans||{}; window._plans[id]=plan;
   return '<div class="plancard"><h4>Position ready</h4>'
     +'<p>'+(plan.side==="long"?"Long":"Short")+' '+plan.token+' · '+plan.lev+'x · risk '+plan.riskPct+'% of balance ('+fmtUsd(plan.riskAmount)+'). Margin '+fmtUsd(plan.margin)+', position '+fmtUsd(plan.notional)+'.</p>'
     +'<div class="tpbar"></div><div class="marks"><span class="sl">SL '+(plan.side==="long"?"-":"+")+plan.slPct+'% · '+fmtPrice(plan.slPrice)+'</span><span>Entry '+fmtPrice(plan.entry)+'</span><span class="tp">TP +'+plan.tpPct+'% · '+fmtPrice(plan.tpPrice)+'</span></div>'
     +'<div class="btnrow"><button class="btn" onclick="confirmPlan(\''+id+'\')">Confirm trade</button>'
-    +'<button class="btn ghost" onclick="openTrade(\''+plan.token+'\')">Edit</button></div></div>';
+    +'<button class="btn ghost" onclick="openTradeFromPlan(\''+id+'\')">Edit</button></div></div>';
+}
+function openTradeFromPlan(id){
+  const plan=(window._plans||{})[id]; if(!plan) return;
+  openTrade(plan.token,plan);
 }
 function confirmPlan(id){
   const plan=(window._plans||{})[id]; if(!plan) return;
@@ -2261,11 +2418,16 @@ function copyText(text){
 function makePaymentLink(amount,currency,description){
   const reference=randomAddress();
   const sol=tokenBy("SOL");
-  const usd=currency==="NGN"?amount/(ngnPerUsd||1550):amount;
-  const solAmount=usd/sol.price;
-  const params=new URLSearchParams({amount:solAmount.toFixed(6),reference:reference,label:"Tokay Agent (OwoMint checkout)",message:description,memo:"tokay-agent-checkout"});
+  const desc=String(description||"").trim();
+  const ngnRate=ngnPerUsd||1550;
+  const usd=currency==="NGN"?amount/ngnRate:amount;
+  const solAmount=sol.price?usd/sol.price:0;
+  const params=new URLSearchParams({amount:solAmount.toFixed(6),reference:reference,label:"Tokay Agent (OwoMint checkout)",memo:"tokay-agent-checkout"});
+  if(desc) params.set("message",desc);
   return {page:location.origin+location.pathname+"#/pay/"+reference.slice(0,8),
-          solanaUrl:"solana:"+wallet.address+"?"+params.toString(),reference:reference};
+          solanaUrl:"solana:"+wallet.address+"?"+params.toString(),reference:reference,
+          amount:amount,currency:currency,description:desc,usd:usd,ngnRate:ngnRate,solAmount:solAmount,
+          qrId:"chatQr"+reference.slice(0,8)};
 }
 </script>
 <script>
@@ -2364,7 +2526,7 @@ function openCopy(id){
     +'<label>Amount to copy with</label><div style="display:flex;gap:8px"><input class="field" id="copyAmt" type="number" value="'+settings.copyMax+'" min="1"><input class="field" id="copyPct" type="number" value="10" min="1" max="100" title="Percent of balance per trade"></div>'
     +'<div class="small" style="text-align:left">Left: total amount in dollars. Right: percent of balance per trade.</div>'
     +'<label>Your safety limits</label><div class="pills" id="copyLimits">'
-    +['Max loss $20','Daily cap '+fmtUsd(settings.dailyCap),'Max leverage '+settings.maxLev+'x','Stop if -'+settings.copyStop+'%'].map((s,i)=>'<button class="pill'+(i===0?" on":"")+'" onclick="this.classList.toggle(\'on\')">'+s+'</button>').join("")+'</div>'
+    +['Max loss $20','Daily cap '+fmtUsd(cappedDailyCap()),'Max leverage '+settings.maxLev+'x','Stop if -'+settings.copyStop+'%'].map((s,i)=>'<button class="pill'+(i===0?" on":"")+'" onclick="this.classList.toggle(\'on\')">'+s+'</button>').join("")+'</div>'
     +'<button class="btn primary block" onclick="confirmCopy(\''+p.id+'\')">Save copy limits</button>'
     +'<button class="btn ghost block" onclick="closeModal()">Cancel</button>');
 }
@@ -3101,33 +3263,39 @@ function scanManualGo(){ const v=($("scanManual").value||"").trim(); handleScann
 function scanUpload(input){
   if(input.files&&input.files[0]) toast("Image received. If the code is a Solana address, paste it above to continue.");
 }
-function openPaymentLink(){
+function openPaymentLink(presetAmt,presetCur,presetDesc){
+  const cur0=presetCur||settings.currency;
   openModal(modalHead("Create payment link","OwoMint checkout inside Tokay Agent")
     +'<label>Amount</label><div style="display:flex;gap:10px;align-items:center;background:#fff;border:1.5px solid #CFC7B2;border-radius:17px;padding:13px">'
-    +'<input id="payAmt" type="number" value="50000" style="border:0;outline:none;font-size:26px;font-weight:900;width:170px" oninput="payPreview()">'
-    +'<span style="margin-left:auto"><select class="selector" id="payCur" onchange="payPreview()"><option value="NGN"'+(settings.currency==="NGN"?" selected":"")+'>NGN ₦</option><option value="USD"'+(settings.currency==="USD"?" selected":"")+'>USD $</option></select></span></div>'
-    +'<label>Description</label><input class="field" id="payDesc" placeholder="What is this payment for?" value="For design work" oninput="payPreview()">'
+    +'<input id="payAmt" type="number" value="'+(presetAmt!=null?presetAmt:50000)+'" style="border:0;outline:none;font-size:26px;font-weight:900;width:170px" oninput="payPreview()">'
+    +'<span style="margin-left:auto"><select class="selector" id="payCur" onchange="payPreview()"><option value="NGN"'+(cur0==="NGN"?" selected":"")+'>NGN ₦</option><option value="USD"'+(cur0==="USD"?" selected":"")+'>USD $</option></select></span></div>'
+    +'<label>Description (optional)</label><input class="field" id="payDesc" placeholder="What is this payment for?" value="'+esc(presetDesc||"")+'" oninput="payPreview()">'
     +'<label>Accept payment in</label><div class="pills" id="payAccept">'
-    +["Any Solana token","SOL only","USDC only"].map((s,i)=>'<button class="pill'+(i===0?" on":"")+'" onclick="document.querySelectorAll(\'#payAccept .pill\').forEach(p=>p.classList.remove(\'on\'));this.classList.add(\'on\')">'+s+'</button>').join("")+'</div>'
+    +["Any Solana token","SOL only","USDC only"].map((x,i)=>'<button class="pill'+(i===0?" on":"")+'" onclick="document.querySelectorAll(\'#payAccept .pill\').forEach(q=>q.classList.remove(\'on\'));this.classList.add(\'on\')">'+x+'</button>').join("")+'</div>'
     +'<div class="chartcard" style="margin-top:16px"><small>PAYER SEES</small><div style="font-size:19px;font-weight:900;margin:5px 0" id="payPreviewTitle"></div>'
     +'<div style="color:#B9CFC1;font-size:13px;font-weight:750" id="payPreviewSub"></div></div>'
     +'<button class="btn primary block" onclick="generatePaymentLink()">Generate link + QR</button>');
   payPreview();
 }
 function payPreview(){
-  const amt=parseFloat($("payAmt").value)||0,cur=$("payCur").value,desc=$("payDesc").value||"Payment";
+  const amt=parseFloat($("payAmt").value)||0,cur=$("payCur").value,desc=($("payDesc").value||"").trim();
+  const rate=ngnPerUsd||1550, usd=cur==="NGN"?amt/rate:amt;
   $("payPreviewTitle").textContent="Pay "+(cur==="NGN"?"₦":"$")+amt.toLocaleString()+" to "+displayName();
-  $("payPreviewSub").textContent=desc+" · pay with SOL, USDC or any Solana token. Live rate by CoinGecko.";
+  $("payPreviewSub").textContent=(desc?desc+" · ":"")+"Rate ₦"+Math.round(rate).toLocaleString()+" / $1 · ≈ "+fmtUsd(usd)
+    +" · pay with SOL, USDC or any Solana token. No expiry — SOL amount fixed at creation.";
 }
 function generatePaymentLink(){
-  const amt=parseFloat($("payAmt").value)||0,cur=$("payCur").value,desc=$("payDesc").value||"Payment to "+displayName();
+  const amt=parseFloat($("payAmt").value)||0,cur=$("payCur").value,desc=($("payDesc").value||"").trim();
   if(amt<=0){ toast("Enter an amount."); return; }
   const link=makePaymentLink(amt,cur,desc);
+  window._payLinks=window._payLinks||{}; window._payLinks[link.qrId]=link;
   openModal(modalHead("Payment link ready","Share it anywhere. You get notified when someone pays.")
-    +'<div class="qrbox" id="payQr"></div>'
+    +'<p class="hint" style="text-align:center">Rate ₦'+Math.round(link.ngnRate).toLocaleString()+' / $1 · ≈ '+fmtUsd(link.usd)+' · ≈ '+link.solAmount.toFixed(6)+' SOL<br>No expiry — SOL amount fixed at creation; fiat value moves with SOL price. Tap QR to enlarge.</p>'
+    +'<button class="qrtap" onclick="enlargeQr(\''+link.qrId+'\')" aria-label="Enlarge QR code"><span class="qrbox" id="payQr" style="margin:0"></span></button>'
     +'<div class="addrbox">'+esc(link.page)+'</div>'
     +'<div class="btnrow"><button class="btn" onclick="copyText(\''+esc(link.page)+'\')">Copy link</button>'
     +'<button class="btn ghost" onclick="copyText(\''+esc(link.solanaUrl)+'\')">Copy Solana Pay URL</button></div>'
+    +'<button class="btn ghost block" onclick="openPaymentLink('+amt+',\''+cur+'\',\''+esc(desc).replace(/'/g,"\\'")+'\')">Create another</button>'
     +'<button class="btn dark block" onclick="closeModal()">Done</button>');
   drawQR("payQr",link.solanaUrl,196);
 }
@@ -3270,29 +3438,50 @@ function askToken(sym){ goPage("chat"); setTimeout(()=>sendChat("Why is "+sym+" 
 
 /* ---------- Trade popup ---------- */
 let tradeState={symbol:"SOL",side:"long",lev:1};
-function openTrade(symbol){
-  const t=DYN_TOKENS[symbol]||tokenBy(symbol||"SOL");
-  tradeState={symbol:t.symbol,tokenId:t.id||"",side:"long",lev:1};
-  const defaultAmt=balance>0?Math.min(100,balance):"";
+function openTrade(symbol,plan){
+  const t=DYN_TOKENS[symbol]||tokenBy((plan&&plan.token)||symbol||"SOL");
   const levOptions=[1,2,3,5].filter(v=>v<=settings.maxLev);
   if(!levOptions.includes(settings.maxLev)) levOptions.push(settings.maxLev);
+  if(plan&&plan.lev&&!levOptions.includes(plan.lev)&&plan.lev<=settings.maxLev) levOptions.push(plan.lev);
+  levOptions.sort((a,b)=>a-b);
+  tradeState={symbol:t.symbol,tokenId:t.id||"",
+    side:plan?plan.side:"long",
+    lev:plan?Math.min(plan.lev,settings.maxLev):1,
+    plan:plan||null};
+  const defaultAmt=plan?fmtAmt2(plan.margin):(balance>0?fmtAmt2(Math.min(100,balance)):"");
+  const tpVal=plan?plan.tpPct:8, slVal=plan?plan.slPct:3;
   openModal('<div class="modalhead">'+tokenLogo(t,52)+'<div><h2>Trade '+t.symbol+'</h2><p>'+fmtPrice(t.price)+' <span class="'+pctClass(t.change)+'">'+pct(t.change)+'</span> · live CoinGecko price</p></div>'
     +'<button class="closebtn" onclick="closeModal()">×</button></div>'
-    +'<div class="toggle2"><button class="long on" id="sideLong" onclick="setSide(\'long\')">Long</button><button class="short" id="sideShort" onclick="setSide(\'short\')">Short</button></div>'
-    +'<label>Amount</label><div style="background:#fff;border:1.5px solid #CFC7B2;border-radius:17px;padding:14px">'
-    +'<input id="tradeAmt" type="number" step="any" min="0" placeholder="0" value="'+defaultAmt+'" style="border:0;outline:none;font-size:26px;font-weight:900;width:160px" oninput="tradePreview()">'
-    +'<div class="hint">'+(balance>0?("Balance "+fmtUsd(balance)+" · risk "+settings.riskPct+"% rule applied"):"Add funds first — your balance is $0.00")+'</div></div>'
+    +(plan?'<div class="guardbox" style="margin-top:12px">Editing your chat plan: <b>'+(plan.side==="long"?"Long":"Short")+' '+plan.token+' '+plan.lev+'x</b> · margin '+fmtUsd(plan.margin)+' · TP '+plan.tpPct+'% · SL '+plan.slPct+'% · risk '+fmtUsd(plan.riskAmount)+' ('+plan.riskPct+'%).</div>':"")
+    +'<div class="toggle2"><button class="long'+(tradeState.side==="long"?" on":"")+'" id="sideLong" onclick="setSide(\'long\')">Long</button><button class="short'+(tradeState.side==="short"?" on":"")+'" id="sideShort" onclick="setSide(\'short\')">Short</button></div>'
+    +'<label>Amount (margin, USD)</label><div style="background:#fff;border:1.5px solid #CFC7B2;border-radius:17px;padding:14px">'
+    +'<input id="tradeAmt" type="number" step="0.01" min="0" placeholder="0.00" value="'+defaultAmt+'" style="border:0;outline:none;font-size:26px;font-weight:900;width:170px" oninput="tradePreview()" onchange="this.value=fmtAmt2(parseFloat(this.value)||0);tradePreview()">'
+    +'<div class="hint">'+(balance>0?("Balance "+fmtUsd(balance)+" · amount is your margin, shown to 2 decimals"):"Add funds first — your balance is $0.00")+'</div></div>'
     +'<label>Leverage</label><div class="pills" id="levPills">'
     +levOptions.map(v=>'<button class="pill'+(v===tradeState.lev?" on":"")+'" data-lev="'+v+'" onclick="setLev('+v+')">'+v+'x</button>').join("")
     +'<span class="pill" style="background:#FFF7DB;border-color:#F0D98C">Max '+settings.maxLev+'x in your settings</span></div>'
-    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label>Take-profit %</label><input class="field" id="tradeTp" type="number" value="8" oninput="tradePreview()"></div>'
-    +'<div><label>Stop-loss %</label><input class="field" id="tradeSl" type="number" value="3" oninput="tradePreview()"></div></div>'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label>Take-profit %</label><input class="field" id="tradeTp" type="number" step="any" value="'+tpVal+'" oninput="tradePreview()"></div>'
+    +'<div><label>Stop-loss %</label><input class="field" id="tradeSl" type="number" step="any" value="'+slVal+'" oninput="tradePreview()"></div></div>'
     +'<div id="tradePreview"></div>'
     +'<div class="panel" style="margin-top:14px;display:flex;gap:12px;align-items:center"><div style="flex:1"><b>Publish this trade</b><div class="hint">Show it on Bots under your name so others can copy you.</div></div>'
     +'<button class="switch'+(settings.publishDefault?" on":"")+'" id="publishSwitch" onclick="this.classList.toggle(\'on\')" aria-label="Publish this trade"></button></div>'
     +'<div class="btnrow"><button class="btn" onclick="confirmTradePopup()">Confirm trade</button>'
-    +'<button class="btn dark" onclick="closeModal();askToken(\''+t.symbol+'\')">Ask Tokay</button></div>');
+    +'<button class="btn dark" onclick="askTradePlan()">Ask Tokay</button></div>');
   tradePreview();
+}
+async function askTradePlan(){
+  const plan=currentPlan();
+  closeModal();
+  if(currentPage!=="chat") goPage("chat");
+  addUser("Explain my "+plan.side+" "+plan.token+" plan");
+  const typing=showTyping();
+  await new Promise(r=>setTimeout(r,300));
+  if(typing) typing.remove();
+  syncChatHtml();
+  addAgent("Your plan: <b>"+(plan.side==="long"?"Long":"Short")+" "+plan.token+" "+plan.lev+"x</b>, margin <b>"+fmtUsd(plan.margin)+"</b>, position "+fmtUsd(plan.notional)
+    +", entry "+fmtPrice(plan.entry)+", TP "+plan.tpPct+"% ("+fmtPrice(plan.tpPrice)+"), SL "+plan.slPct+"% ("+fmtPrice(plan.slPrice)+"). "
+    +"If stop-loss hits you lose about <b>"+fmtUsd(plan.riskAmount)+"</b> ("+plan.riskPct+"% of balance), inside your daily loss cap of "+fmtUsd(cappedDailyCap())+" (capped at your balance). "
+    +"Leveraged execution is not live yet, so confirming saves the plan and moves no funds.");
 }
 function setSide(side){
   tradeState.side=side;
@@ -3308,7 +3497,8 @@ function setLev(v){
 function currentPlan(){
   const t=DYN_TOKENS[tradeState.tokenId]||tokenBy(tradeState.symbol);
   const tp=parseFloat(($("tradeTp")||{}).value)||8, sl=parseFloat(($("tradeSl")||{}).value)||3;
-  return buildPlan(t,tradeState.side,settings.riskPct,tradeState.lev,tp,sl);
+  const margin=Math.round((parseFloat(($("tradeAmt")||{}).value)||0)*100)/100;
+  return buildPlanFromMargin(t,tradeState.side,margin,tradeState.lev,tp,sl);
 }
 function tradePreview(){
   const el=$("tradePreview"); if(!el) return;
@@ -3319,7 +3509,7 @@ function tradePreview(){
   }
   const plan=currentPlan();
   el.innerHTML='<div class="tpbar"></div><div class="marks"><span class="sl">SL '+fmtPrice(plan.slPrice)+'</span><span>Entry '+fmtPrice(plan.entry)+'</span><span class="tp">TP '+fmtPrice(plan.tpPrice)+'</span></div>'
-    +'<div class="guardbox"><b>Risk guard ✓</b> This trade risks '+fmtUsd(plan.riskAmount)+' ('+plan.riskPct+'% of balance), margin '+fmtUsd(plan.margin)+', and stays inside your daily loss cap of '+fmtUsd(settings.dailyCap)+'. You sign in your own wallet.</div>';
+    +'<div class="guardbox"><b>Risk guard ✓</b> This trade risks '+fmtUsd(plan.riskAmount)+' ('+plan.riskPct+'% of balance), margin '+fmtUsd(plan.margin)+', daily loss cap '+fmtUsd(cappedDailyCap())+' (capped at your balance). Amount '+fmtUsd(plan.margin)+' is your margin. You sign in your own wallet.</div>';
 }
 function confirmTradePopup(){
   if(!(balance>0)){ toast("No funds yet. Add funds to get started."); return; }
@@ -3329,7 +3519,7 @@ function confirmTradePopup(){
   openModal(modalHead("Trade plan ready","")
     +'<div class="guardbox"><b>'+(plan.side==="long"?"Long ":"Short ")+esc(plan.token)+" "+plan.lev+'x</b> · entry '+fmtPrice(plan.entry)
     +' · TP '+fmtPrice(plan.tpPrice)+' · SL '+fmtPrice(plan.slPrice)
-    +'<br>Risk '+fmtUsd(plan.riskAmount)+' · margin '+fmtUsd(plan.margin)+' · position '+fmtUsd(plan.notional)+'</div>'
+    +'<br>Risk '+fmtUsd(plan.riskAmount)+' ('+plan.riskPct+'%) · margin '+fmtUsd(plan.margin)+' · position '+fmtUsd(plan.notional)+' · TP '+plan.tpPct+'% · SL '+plan.slPct+'%</div>'
     +'<div class="small" style="text-align:left">Leveraged trading is not live in Tokay Agent yet, so no position was opened and no funds moved. Send and Swap are live in your Wallet.</div>'
     +'<button class="btn primary block" onclick="closeModal();openSwap()">Swap instead</button>'
     +'<button class="btn ghost block" onclick="closeModal()">Back</button>');
