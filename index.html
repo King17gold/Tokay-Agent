@@ -139,6 +139,13 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .ranges{display:flex;gap:7px;margin-top:10px}.ranges button{background:rgba(255,255,255,.1);color:#DCE8DF;border:0;border-radius:999px;padding:7px 13px;font-weight:850;font-size:12px}
 .ranges button.on{background:var(--green);color:#fff}
 .bigchart{display:block;width:100%;height:110px;margin-top:8px}.bigchart .line{fill:none;stroke:#35E07F;stroke-width:4;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;animation:draw 1.5s ease forwards}.bigchart .area{fill:rgba(53,224,127,.14);stroke:none}
+.candlewrap{position:relative;margin-top:8px}.candlecv{display:block;width:100%;touch-action:pan-y;cursor:crosshair}
+.candle-tip{position:absolute;display:none;z-index:5;background:rgba(6,24,17,.94);border:1px solid rgba(255,255,255,.22);color:#EAF4EE;border-radius:11px;padding:7px 10px;font-size:11px;font-weight:750;line-height:1.5;pointer-events:none;white-space:nowrap}
+.candranges{align-items:center;flex-wrap:wrap}.candlive{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:#9DB8A8;font-size:11px;font-weight:850}
+.candlive i{width:7px;height:7px;border-radius:50%;background:#35E07F;animation:candpulse 1.6s infinite}
+@keyframes candpulse{0%{box-shadow:0 0 0 0 rgba(53,224,127,.55)}70%{box-shadow:0 0 0 7px rgba(53,224,127,0)}100%{box-shadow:0 0 0 0 rgba(53,224,127,0)}}
+.pricepulse{animation:pricepulse .7s ease}@keyframes pricepulse{0%{color:#35E07F}100%{}}
+@media(max-width:480px){.candlive{margin-left:0}.candlecv{height:200px!important}}
 .quick{display:grid;grid-template-columns:repeat(4,1fr);gap:11px}
 .qaction{background:#F3EFE3;border:1.5px solid var(--line);border-radius:20px;padding:15px 8px;text-align:center;font-weight:900;font-size:13px;color:var(--ink)}
 .qcircle{width:52px;height:52px;border-radius:50%;background:var(--circle);display:grid;place-items:center;margin:0 auto 8px}
@@ -1367,6 +1374,326 @@ function sparkSvg(pts,w,h,cls){
   return '<svg class="'+(cls||"spark")+'" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none"><path class="area" d="M0,'+h+' L'+d+' L'+w+','+h+' Z"/><path class="line" pathLength="100" d="M'+d+'"/></svg>';
 }
 function fallbackSpark(token){ return (token.spark&&token.spark.length>4)?token.spark:[]; }
+
+/* ---------- Real candlestick charts (CoinGecko only) ----------
+   Data: CoinGecko /coins/{id}/ohlc for candles, /market_chart for
+   volume + fallback aggregation, /simple/price for 15s live ticks.
+   No other chart source. Canvas rendering, crosshair, range tabs. */
+const CANDLE_RANGES={"1H":{days:1,ms:3600e3,label:"1H"},"24H":{days:1,ms:86400e3,label:"24H"},
+  "7D":{days:7,ms:7*86400e3,label:"7D"},"1M":{days:30,ms:30*86400e3,label:"1M"}};
+let candleCharts={}, candleSeq=0;
+function candleRangeFromLabel(label){
+  const s=String(label||"7D").toUpperCase();
+  if(s==="1H")return "1H"; if(s==="24H"||s==="1D")return "24H";
+  if(s==="1M"||s==="30D")return "1M"; return "7D";
+}
+function aggregateCandles(prices,volumes,bucketMs,fromMs){
+  const buckets=new Map();
+  (prices||[]).forEach(p=>{
+    const t=p[0],v=p[1]; if(!isFinite(t)||!isFinite(v))return;
+    if(fromMs&&t<fromMs)return;
+    const k=Math.floor(t/bucketMs)*bucketMs;
+    let c=buckets.get(k);
+    if(!c){c={t:k,o:v,h:v,l:v,c:v,v:0};buckets.set(k,c);}
+    c.h=Math.max(c.h,v);c.l=Math.min(c.l,v);c.c=v;
+  });
+  (volumes||[]).forEach(p=>{
+    const t=p[0],v=p[1]; if(!isFinite(t)||!isFinite(v))return;
+    if(fromMs&&t<fromMs)return;
+    const k=Math.floor(t/bucketMs)*bucketMs, c=buckets.get(k);
+    /* market_chart total_volumes is a rolling 24h figure sampled over
+       time, not per-bucket volume; keep the latest sample per bucket
+       so bar heights stay comparable across the range. */
+    if(c)c.v=v;
+  });
+  return [...buckets.values()].sort((a,b)=>a.t-b.t);
+}
+function seedCandlesFromPoints(pts,range){
+  if(!pts||pts.length<2)return [];
+  const now=Date.now(), span=CANDLE_RANGES[range].ms, start=now-span;
+  const prices=pts.map((p,i)=>[start+(i/(pts.length-1))*span,p]);
+  const bucket=span/Math.min(48,Math.max(12,pts.length));
+  return aggregateCandles(prices,[],bucket,start);
+}
+async function fetchCandles(token,range){
+  const cfg=CANDLE_RANGES[range], now=Date.now(), from=now-cfg.ms;
+  const bucketMs=range==="1H"?5*60e3:range==="24H"?30*60e3:range==="7D"?4*3600e3:12*3600e3;
+  let candles=null, volumes=[];
+  const [ohlcRes,mcRes]=await Promise.allSettled([
+    range==="1H"?Promise.reject(new Error("1H uses market_chart"))
+      :cg("/coins/"+token.id+"/ohlc?vs_currency=usd&days="+cfg.days),
+    cg("/coins/"+token.id+"/market_chart?vs_currency=usd&days="+cfg.days)
+  ]);
+  if(mcRes.status==="fulfilled"){
+    volumes=mcRes.value.total_volumes||[];
+    liveData=true;
+  }
+  if(ohlcRes.status==="fulfilled"&&Array.isArray(ohlcRes.value)&&ohlcRes.value.length>3){
+    liveData=true;
+    /* Re-bucket OHLC rows to the display bucket (1M: 4h -> 12h). */
+    const raw=ohlcRes.value.filter(r=>r&&r[0]>=from- bucketMs);
+    const buckets=new Map();
+    raw.forEach(r=>{
+      const k=Math.floor(r[0]/bucketMs)*bucketMs;
+      let c=buckets.get(k);
+      if(!c){c={t:k,o:r[1],h:r[2],l:r[3],c:r[4],v:0};buckets.set(k,c);}
+      c.h=Math.max(c.h,r[2]);c.l=Math.min(c.l,r[3]);c.c=r[4];
+    });
+    candles=[...buckets.values()].sort((a,b)=>a.t-b.t);
+    /* Attach volume samples to matching buckets. */
+    volumes.forEach(p=>{
+      if(p[0]<from)return;
+      const c=buckets.get(Math.floor(p[0]/bucketMs)*bucketMs);
+      if(c)c.v=p[1];
+    });
+  }
+  if((!candles||candles.length<3)&&mcRes.status==="fulfilled"){
+    candles=aggregateCandles(mcRes.value.prices||[],volumes,bucketMs,from);
+  }
+  if(!candles||candles.length<2)throw new Error("CoinGecko returned no candle data");
+  return candles.slice(-72);
+}
+function candleMountHtml(id,height){
+  return '<div class="candlewrap" onclick="event.stopPropagation()"><canvas class="candlecv" data-candle="'+id+'" style="height:'+(height||220)+'px" aria-label="Candlestick chart"></canvas>'
+    +'<div class="candle-tip" data-candle-tip="'+id+'"></div></div>';
+}
+function candleRangesHtml(id,range){
+  return '<div class="ranges candranges" onclick="event.stopPropagation()">'
+    +Object.keys(CANDLE_RANGES).map(r=>'<button data-crange="'+id+':'+r+'" class="'+(r===range?"on":"")+'" onclick="setCandleRange(\''+id+'\',\''+r+'\')">'+r+'</button>').join("")
+    +'<span class="candlive"><i></i>Live CoinGecko data</span></div>';
+}
+function registerCandleChart(id,token,range,seedPts,opts){
+  opts=opts||{};
+  const prev=candleCharts[id];
+  if(prev&&prev.timer)clearInterval(prev.timer);
+  candleCharts[id]={id:id,tokenId:token.id,symbol:token.symbol,range:range,
+    candles:seedCandlesFromPoints(seedPts,range),hover:-1,timer:null,
+    page:opts.page||currentPage,onUpdate:opts.onUpdate||null,loading:false,loadedRange:null};
+  return candleCharts[id];
+}
+function candleEl(id){return document.querySelector('canvas[data-candle="'+id+'"]');}
+function candleVisible(el){
+  if(!el||!el.isConnected)return false;
+  const r=el.getBoundingClientRect();
+  return r.width>40&&r.bottom>-80&&r.top<window.innerHeight+80;
+}
+function fmtAxisPrice(n){
+  if(n==null||!isFinite(n))return "—";
+  if(n>=1000)return n.toLocaleString(undefined,{maximumFractionDigits:0});
+  if(n>=1)return n.toFixed(2);
+  if(n>=0.01)return n.toFixed(4);
+  return Number(n).toPrecision(3);
+}
+function candleTimeLabel(t,range){
+  const d=new Date(t);
+  if(range==="1H"||range==="24H")
+    return d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"});
+  return d.toLocaleDateString(undefined,{day:"numeric",month:"short"});
+}
+function drawCandles(id){
+  const st=candleCharts[id], el=candleEl(id);
+  if(!st||!el)return;
+  const cssW=el.clientWidth||el.parentElement.clientWidth||320;
+  const cssH=parseInt(el.style.height)||220;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  if(el.width!==Math.round(cssW*dpr)||el.height!==Math.round(cssH*dpr)){
+    el.width=Math.round(cssW*dpr);el.height=Math.round(cssH*dpr);
+  }
+  const ctx=el.getContext("2d");
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,cssW,cssH);
+  const candles=st.candles||[];
+  ctx.font="700 10px system-ui,sans-serif";
+  if(candles.length<2){
+    ctx.fillStyle="#9DB8A8";ctx.textAlign="center";
+    ctx.fillText(st.loading?"Loading CoinGecko candles…":"Chart data unavailable",cssW/2,cssH/2);
+    return;
+  }
+  const padR=58,padL=6,padT=10,axisH=20,volH=Math.round(cssH*0.16);
+  const plotW=cssW-padL-padR, plotH=cssH-padT-axisH-volH;
+  let min=Infinity,max=-Infinity,maxV=0;
+  candles.forEach(c=>{min=Math.min(min,c.l);max=Math.max(max,c.h);maxV=Math.max(maxV,c.v||0);});
+  const pad=(max-min)*0.08||max*0.01||1; min-=pad;max+=pad;
+  const y=v=>padT+(1-(v-min)/(max-min))*plotH;
+  const step=plotW/candles.length, bodyW=Math.max(2,Math.min(14,step*0.62));
+  const x=i=>padL+step*i+step/2;
+  /* Gridlines + right price axis */
+  ctx.textAlign="left";
+  for(let g=0;g<=4;g++){
+    const v=min+(max-min)*g/4, yy=y(v);
+    ctx.strokeStyle="rgba(255,255,255,.08)";ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(padL,yy);ctx.lineTo(padL+plotW,yy);ctx.stroke();
+    ctx.fillStyle="#9DB8A8";ctx.fillText(fmtAxisPrice(v),padL+plotW+7,yy+3);
+  }
+  /* Volume bars */
+  if(maxV>0){
+    candles.forEach((c,i)=>{
+      const h=Math.max(1,(c.v||0)/maxV*volH);
+      ctx.fillStyle=c.c>=c.o?"rgba(53,224,127,.45)":"rgba(255,77,109,.45)";
+      ctx.fillRect(x(i)-bodyW/2,padT+plotH+volH-h,bodyW,h);
+    });
+  }
+  /* Candles + wicks */
+  candles.forEach((c,i)=>{
+    const up=c.c>=c.o, col=up?"#35E07F":"#FF4D6D";
+    ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(x(i),y(c.h));ctx.lineTo(x(i),y(c.l));ctx.stroke();
+    const top=y(Math.max(c.o,c.c)), bot=y(Math.min(c.o,c.c));
+    ctx.fillRect(x(i)-bodyW/2,top,bodyW,Math.max(1.5,bot-top));
+  });
+  /* Last price dashed line + tag */
+  const last=candles[candles.length-1], ly=y(last.c);
+  const lastUp=last.c>=last.o, lastCol=lastUp?"#35E07F":"#FF4D6D";
+  ctx.strokeStyle=lastCol;ctx.setLineDash([4,4]);ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(padL,ly);ctx.lineTo(padL+plotW,ly);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle=lastCol;
+  const tag=fmtAxisPrice(last.c);
+  ctx.beginPath();
+  if(ctx.roundRect)ctx.roundRect(padL+plotW+3,ly-9,padR-5,18,5);else ctx.rect(padL+plotW+3,ly-9,padR-5,18);
+  ctx.fill();
+  ctx.fillStyle="#06281A";ctx.font="900 10px system-ui,sans-serif";
+  ctx.fillText(tag,padL+plotW+7,ly+3.5);
+  /* Time axis */
+  ctx.fillStyle="#9DB8A8";ctx.font="700 10px system-ui,sans-serif";
+  const ticks=[0,Math.floor(candles.length/3),Math.floor(candles.length*2/3),candles.length-1];
+  [...new Set(ticks)].forEach(i=>{
+    ctx.textAlign=i===0?"left":i===candles.length-1?"right":"center";
+    ctx.fillText(candleTimeLabel(candles[i].t,st.range),
+      Math.min(padL+plotW,Math.max(padL,x(i))),cssH-6);
+  });
+  /* Crosshair */
+  if(st.hover>=0&&st.hover<candles.length){
+    const hx=x(st.hover);
+    ctx.strokeStyle="rgba(255,255,255,.45)";ctx.setLineDash([3,3]);
+    ctx.beginPath();ctx.moveTo(hx,padT);ctx.lineTo(hx,padT+plotH+volH);ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+function candleHeaderUpdate(id,pulse){
+  const st=candleCharts[id]; if(!st)return;
+  const token=tokenBy(st.symbol);
+  const candles=st.candles||[];
+  const first=candles[0], last=candles[candles.length-1];
+  const rangePct=(first&&last&&first.o)?((last.c-first.o)/first.o*100):token.change;
+  document.querySelectorAll('[data-candle-price="'+id+'"]').forEach(el=>{
+    el.textContent=fmtPrice(last?last.c:token.price);
+    if(pulse){el.classList.remove("pricepulse");void el.offsetWidth;el.classList.add("pricepulse");}
+  });
+  document.querySelectorAll('[data-candle-pct="'+id+'"]').forEach(el=>{
+    el.textContent=pct(rangePct);
+    el.className=rangePct>=0?"up":"";
+    el.style.color=rangePct<0?"#FF8FA3":"";
+  });
+  document.querySelectorAll('[data-candle-range-label="'+id+'"]').forEach(el=>{
+    el.textContent=st.range+" change";
+  });
+  document.querySelectorAll('[data-candle-title="'+id+'"]').forEach(el=>{
+    el.textContent=st.symbol+" / USD · "+st.range;
+  });
+  document.querySelectorAll('[data-candle-24h="'+id+'"]').forEach(el=>{
+    el.textContent=pct(token.change);
+  });
+  if(st.onUpdate)try{st.onUpdate(rangePct,last?last.c:token.price);}catch(e){}
+}
+async function loadCandleData(id){
+  const st=candleCharts[id]; if(!st||st.loading)return;
+  st.loading=true; drawCandles(id);
+  try{
+    const token=tokenBy(st.symbol);
+    const candles=await fetchCandles(token,st.range);
+    if(candleCharts[id]!==st)return;
+    st.candles=candles; st.loadedRange=st.range;
+    const last=candles[candles.length-1];
+    if(last&&token.price==null)token.price=last.c;
+  }catch(e){ /* keep seed candles; live poll may still update */ }
+  st.loading=false;
+  drawCandles(id); candleHeaderUpdate(id,false);
+}
+function setCandleRange(id,range){
+  const st=candleCharts[id]; if(!st||!CANDLE_RANGES[range])return;
+  st.range=range; st.hover=-1; hideCandleTip(id);
+  document.querySelectorAll('[data-crange^="'+id+':"]').forEach(b=>
+    b.classList.toggle("on",b.dataset.crange===id+":"+range));
+  if(id==="homeCandle"){
+    homeRange=range==="1H"?0.04:range==="24H"?1:range==="7D"?7:30;
+    document.querySelectorAll("[data-range]").forEach(b=>
+      b.classList.toggle("on",Number(b.dataset.range)===homeRange));
+  }
+  candleHeaderUpdate(id,false);
+  loadCandleData(id);
+}
+function hideCandleTip(id){
+  const tip=document.querySelector('[data-candle-tip="'+id+'"]');
+  if(tip)tip.style.display="none";
+}
+function candlePointer(id,ev){
+  const st=candleCharts[id], el=candleEl(id);
+  if(!st||!el||!st.candles.length)return;
+  const rect=el.getBoundingClientRect();
+  const px=(ev.touches?ev.touches[0].clientX:ev.clientX)-rect.left;
+  const padL=6,padR=58,plotW=rect.width-padL-padR;
+  const idx=Math.max(0,Math.min(st.candles.length-1,
+    Math.floor((px-padL)/plotW*st.candles.length)));
+  st.hover=idx; drawCandles(id);
+  const c=st.candles[idx];
+  const tip=document.querySelector('[data-candle-tip="'+id+'"]');
+  if(!tip)return;
+  const when=new Date(c.t).toLocaleString(undefined,
+    {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+  tip.innerHTML="<b>"+when+"</b><br>O "+fmtPrice(c.o)+" · H "+fmtPrice(c.h)
+    +"<br>L "+fmtPrice(c.l)+" · C "+fmtPrice(c.c)
+    +(c.v?"<br>Vol "+fmtBig(c.v):"");
+  tip.style.display="block";
+  const wrapW=el.parentElement.clientWidth;
+  tip.style.left=Math.max(4,Math.min(wrapW-150,px+12))+"px";
+  tip.style.top="8px";
+}
+async function candleLiveTick(id){
+  const st=candleCharts[id], el=candleEl(id);
+  if(!st)return;
+  if(!el||!el.isConnected){ if(st.timer){clearInterval(st.timer);st.timer=null;} return; }
+  if(document.hidden||!candleVisible(el))return;
+  try{
+    const j=await cg("/simple/price?ids="+encodeURIComponent(st.tokenId)
+      +"&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true");
+    const row=j&&j[st.tokenId]; if(!row||!isFinite(row.usd))return;
+    liveData=true;
+    const token=tokenBy(st.symbol);
+    token.price=row.usd;
+    if(isFinite(row.usd_24h_change))token.change=row.usd_24h_change;
+    if(isFinite(row.usd_24h_vol))token.volume=row.usd_24h_vol;
+    const last=st.candles[st.candles.length-1];
+    if(last){
+      last.c=row.usd; last.h=Math.max(last.h,row.usd); last.l=Math.min(last.l,row.usd);
+    }
+    drawCandles(id); candleHeaderUpdate(id,true); renderDynamic();
+  }catch(e){ /* rate limit etc: keep last candles, retry next tick */ }
+}
+function mountCandleChart(id){
+  const st=candleCharts[id], el=candleEl(id);
+  if(!st||!el)return;
+  if(el.dataset.mounted!==id){
+    el.dataset.mounted=id;
+    el.addEventListener("pointermove",ev=>candlePointer(id,ev));
+    el.addEventListener("pointerdown",ev=>candlePointer(id,ev));
+    el.addEventListener("pointerleave",()=>{st.hover=-1;hideCandleTip(id);drawCandles(id);});
+    el.addEventListener("touchmove",ev=>candlePointer(id,ev),{passive:true});
+    el.addEventListener("touchend",()=>{st.hover=-1;hideCandleTip(id);drawCandles(id);},{passive:true});
+  }
+  drawCandles(id); candleHeaderUpdate(id,false);
+  if(st.loadedRange!==st.range&&!st.loading)loadCandleData(id);
+  if(!st.timer)st.timer=setInterval(()=>candleLiveTick(id),15000);
+}
+function initCandleCharts(){
+  document.querySelectorAll("canvas[data-candle]").forEach(el=>mountCandleChart(el.dataset.candle));
+}
+let candleResizeTimer=null;
+window.addEventListener("resize",()=>{
+  clearTimeout(candleResizeTimer);
+  candleResizeTimer=setTimeout(initCandleCharts,180);
+});
+
 function renderAuth(){
   const signup = authMode==="signup";
   const right = signup
@@ -1790,6 +2117,7 @@ function pageView(page){
   return views[page]?views[page]():"";
 }
 function initPage(page){
+  initCandleCharts();
   if(page==="chat") initChat();
   if(page==="home") drawHomeChart(homeRange);
   if(page==="markets"){ drawMarketsHero(); loadDexTrending(); renderMarketList(); loadMarketCat(marketCat,false); }
@@ -1952,7 +2280,7 @@ function viewHome(){
     +'<div class="homegrid"><div class="darkchart rise1 tappable" onclick="goPage(\'markets\');openTrade(\'SOL\')" role="button" aria-label="Trade SOL">'
     +'<small>SOL / USD · LIVE CHART</small>'
     +'<div class="price"><span data-price-only="SOL">'+(sol.price==null?"—":fmtPrice(sol.price))+'</span> <span id="homeChange" class="up">—</span></div>'
-    +'<div id="homeChart">'+sparkSvg(fallbackSpark(sol),560,110,"bigchart")+'</div>'
+    +'<div id="homeChart"></div>'
     +'<div class="ranges" onclick="event.stopPropagation()">'+[[0.04,"1H"],[1,"24H"],[7,"7D"],[30,"1M"]].map(r=>'<button data-range="'+r[0]+'" class="'+(homeRange===r[0]?"on":"")+'" onclick="setHomeRange('+r[0]+')">'+r[1]+'</button>').join("")+'</div></div>'
     +'<div class="panel rise2"><h3>Quick actions</h3><div class="quick" style="margin-top:12px">'
     +quick.map(q=>'<button class="qaction" onclick="'+q[2]+'"><span class="qcircle">'+q[1]+'</span>'+q[0]+'</button>').join("")
@@ -1972,26 +2300,21 @@ function setHomeRange(days){
 }
 async function drawHomeChart(days){
   const sol=tokenBy("SOL");
-  let pts=null;
-  try{
-    const j=await cg("/coins/"+sol.id+"/market_chart?vs_currency=usd&days="+(days<=1?1:days));
-    pts=(j.prices||[]).map(p=>p[1]);
-    if(pts.length>4){
-      liveData=true;
-      if(days<1) pts=pts.slice(-13); // last hour of the 1-day series
-    } else pts=null;
-  }catch(e){ pts=null; }
-  const el=$("homeChart"), ch=$("homeChange");
-  if(pts&&pts.length>1){
-    const key=days+":"+pts.length+":"+pts[pts.length-1];
-    if(el&&el.dataset.chartKey!==key){ el.dataset.chartKey=key; el.innerHTML=sparkSvg(pts,560,110,"bigchart"); }
-    const change=(pts[pts.length-1]/pts[0]-1)*100;
-    if(ch){ ch.textContent=pct(change); ch.className=change>=0?"up":""; ch.style.color=change<0?"#FF8FA3":""; }
-  }else{
-    if(el&&!el.innerHTML) el.innerHTML=sparkSvg(fallbackSpark(sol),560,110,"bigchart");
-    if(ch){ ch.textContent="—"; ch.className=""; ch.style.color=""; }
+  const range=days<1?"1H":days===1?"24H":days===30?"1M":"7D";
+  const el=$("homeChart"); if(!el)return;
+  if(!candleCharts.homeCandle||candleCharts.homeCandle.symbol!=="SOL"){
+    registerCandleChart("homeCandle",sol,range,fallbackSpark(sol),{page:"home",
+      onUpdate:(rangePct)=>{ const ch=$("homeChange");
+        if(ch){ ch.textContent=pct(rangePct); ch.className=rangePct>=0?"up":"";
+          ch.style.color=rangePct<0?"#FF8FA3":""; } }});
   }
-  renderDynamic();
+  const st=candleCharts.homeCandle;
+  st.page="home";
+  if(!el.querySelector("canvas")){
+    el.innerHTML=candleMountHtml("homeCandle",180)+candleRangesHtml("homeCandle",st.range);
+  }
+  if(st.range!==range){ setCandleRange("homeCandle",range); }
+  else mountCandleChart("homeCandle");
 }
 </script>
 <script>
@@ -2039,7 +2362,7 @@ function initChat(){
     chatHtml=log.innerHTML;
     log.querySelectorAll("[data-qr]").forEach(el=>drawQR(el.id,el.dataset.qr,196));
   }
-  renderAttachPreview(); updateSendState();
+  renderAttachPreview(); updateSendState(); initCandleCharts();
   /* Returning to Chat keeps the saved scroll position (goPage restores it);
      only new messages/typing scroll to the bottom. */
 }
@@ -2134,6 +2457,7 @@ function addAgent(html){
 function addCard(html){
   const log=$("chatlog"); if(!log) return;
   log.insertAdjacentHTML("beforeend",'<div class="incard">'+html+'</div>');
+  initCandleCharts();
   chatHtml=log.innerHTML; scrollChatToBottom();
 }
 function showTyping(){
@@ -2435,12 +2759,17 @@ async function agentReply(raw){
 }
 function rangeChangePct(pts){ return (pts&&pts.length>1&&pts[0])?((pts[pts.length-1]-pts[0])/pts[0]*100):null; }
 function chartCardHtml(token,pts,label){
+  const range=candleRangeFromLabel(label);
+  const id="candle"+(++candleSeq);
+  registerCandleChart(id,token,range,pts,{page:"chat"});
   const rangePct=rangeChangePct(pts);
   const shownPct=rangePct==null?token.change:rangePct;
-  return '<div class="chartcard"><small>'+token.symbol+' / USD · '+label+'</small>'
-    +'<div class="price">'+fmtPrice(token.price)+' <span class="'+(shownPct>=0?"up":"")+'" style="'+(shownPct<0?"color:#FF8FA3":"")+'">'+pct(shownPct)+'</span> <small>'+label+' change</small></div>'
-    +sparkSvg(pts,520,90,"bigchart")
-    +'<div class="statgrid"><div class="stat"><small>24H CHANGE</small><b>'+pct(token.change)+'</b></div>'
+  setTimeout(()=>mountCandleChart(id),30);
+  return '<div class="chartcard"><small data-candle-title="'+id+'">'+token.symbol+' / USD · '+range+'</small>'
+    +'<div class="price"><span data-candle-price="'+id+'">'+fmtPrice(token.price)+'</span> <span data-candle-pct="'+id+'" class="'+(shownPct>=0?"up":"")+'" style="'+(shownPct<0?"color:#FF8FA3":"")+'">'+pct(shownPct)+'</span> <small data-candle-range-label="'+id+'">'+range+' change</small></div>'
+    +candleMountHtml(id,220)
+    +candleRangesHtml(id,range)
+    +'<div class="statgrid"><div class="stat"><small>24H CHANGE</small><b data-candle-24h="'+id+'">'+pct(token.change)+'</b></div>'
     +'<div class="stat"><small>24H VOLUME</small><b>'+fmtBig(token.volume)+'</b></div>'
     +'<div class="stat"><small>RISK</small><b>'+(Math.abs(token.change)>10?"High":Math.abs(token.change)>4?"Medium":"Low")+'</b></div></div>'
     +'<div class="btnrow"><button class="btn" onclick="openTradeFromChart(\''+token.symbol+'\')">Trade '+token.symbol+'</button>'
@@ -3499,7 +3828,7 @@ function viewMarkets(){
     +'<div class="hero-chart"><div><small>SOLANA · SOL / USD</small><div class="price" data-price="SOL">'+(sol.price==null?"—":fmtPrice(sol.price)+' <span class="up">'+pct(sol.change)+'</span>')+'</div>'
     +'<p>'+(liveData&&sol.change!=null?("SOL is "+(sol.change>=0?"up ":"down ")+Math.abs(sol.change).toFixed(1)+"% in 24h. Tap Trade, or ask Tokay why it is moving."):"Loading live CoinGecko prices…")+'</p>'
     +'<div class="btnrow"><button class="btn" onclick="openTrade(\'SOL\')">Trade SOL</button><button class="btn ghost" onclick="askToken(\'SOL\')">Ask Tokay</button></div></div>'
-    +'<div id="marketsHero">'+sparkSvg(fallbackSpark(sol),560,110,"bigchart")+'</div></div>'
+    +'<div id="marketsHero"></div></div>'
     +'<div class="marketpanel" id="marketList"></div>'
     +dexSectionHtml()
     +'<div class="panel" style="margin-top:14px;background:#DFF2E7;border-color:#A9D8BC;display:flex;gap:13px;align-items:center;flex-wrap:wrap">'
@@ -3559,8 +3888,17 @@ function renderMarketList(){
   const sc=el.querySelector(".mlist-scroll"); if(sc&&scrollTop) sc.scrollTop=scrollTop;
 }
 async function drawMarketsHero(){
-  const pts=await chartPoints(tokenBy("SOL"),7);
-  const el=$("marketsHero"); if(el) el.innerHTML=sparkSvg(pts,560,110,"bigchart");
+  const sol=tokenBy("SOL");
+  const el=$("marketsHero"); if(!el)return;
+  if(!candleCharts.marketsCandle||candleCharts.marketsCandle.symbol!=="SOL"){
+    registerCandleChart("marketsCandle",sol,"7D",fallbackSpark(sol),{page:"markets"});
+  }
+  candleCharts.marketsCandle.page="markets";
+  if(!el.querySelector("canvas")){
+    el.innerHTML=candleMountHtml("marketsCandle",200)
+      +candleRangesHtml("marketsCandle",candleCharts.marketsCandle.range);
+  }
+  mountCandleChart("marketsCandle");
 }
 function askToken(sym){ goPage("chat"); setTimeout(()=>sendChat("Why is "+sym+" moving?"),80); }
 
