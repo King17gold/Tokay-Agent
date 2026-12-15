@@ -409,7 +409,7 @@ function scaledTrade(h){ const t=tokenBy(h.token),k=t.price/(t.base||t.price);
   return Object.assign({},h,{entry:h.entry*k,exit:h.exit*k,tp:h.tp*k,sl:h.sl*k}); }
 function scaledOpen(o){ const t=tokenBy(o.token),dir=o.side==="Short"?-1:1;
   const entry=t.price/(1+dir*(o.pnl/100));
-  return Object.assign({},o,{entry:entry,tp:entry*(o.tp/o.entry),sl:entry*(o.sl/o.entry)}); }
+  return Object.assign({},o,{entry:entry,tp:entry*(o.tp/o.entry),sl:entry*(o.sl/o.entry),pnl:Math.round(o.pnl*o.lev*10)/10}); }
 /* ---------- State ---------- */
 const DEFAULT_SETTINGS = {maxLev:5,riskPct:1,dailyCap:50,confirmTrade:true,confirmSend:true,publishDefault:false,
   copyMax:100,copyStop:15,currency:"NGN",owomintAccept:"Any token",explain:"Simple",briefing:true,alerts:true,copyAlerts:true,
@@ -555,7 +555,7 @@ function finishSignIn(profile,kind){
   user = Object.assign({name:"Favour",username:"favour",email:""},profile||{});
   ensureWallet(kind||"email");
   if(wallet && kind) wallet.kind=kind;
-  saveAll(); renderApp(); toast("Welcome, "+displayName()+". Your wallet is ready.");
+  currentPage="home"; saveAll(); renderApp(); toast("Welcome, "+displayName()+". Your wallet is ready.");
 }
 function startLogin(){
   const email=($("liEmail")||{}).value||"";
