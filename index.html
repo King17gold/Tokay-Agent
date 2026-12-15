@@ -860,31 +860,65 @@ async function refreshWalletBalances(force){
         else unknown.push({mint:info.mint,amount:amt,decimals:info.tokenAmount.decimals});
       }
     };
-    await Promise.all(["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA","TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"].map(async programId=>{
-      try{
-        const scan=await tokenAccountsEverywhere({programId:programId});
-        tokenScanOk=true;
-        scan.accounts.forEach(addAccount);
-      }catch(e){ /* fall through to per-mint checks below */ }
-    }));
-    /* Mint-filtered checks for every known token (USDC first): these work
-       on RPCs that block the full program scan, and a checked-empty mint
-       is the only proof a previously held token is really gone. */
+    /* Known-token balances via ATA batch (the reliable browser path):
+       public RPCs block/rate-limit indexed getTokenAccountsByOwner scans
+       from browser origins (PublicNode: indexed requests need a token;
+       mainnet-beta: 403 with Origin), and firing 9 parallel scans only
+       rate-limits every endpoint. getMultipleAccounts on the derived
+       associated token accounts is one ordinary account read and works.
+       A null ATA on both token programs is proof that token is gone. */
     const checkedEmpty=new Set();
-    await Promise.all(TOKENS.filter(t=>t.mint&&t.symbol!=="SOL").map(async t=>{
-      try{
-        const scan=await tokenAccountsEverywhere({mint:t.mint});
-        tokenScanOk=true;
-        if(scan.accounts.length) scan.accounts.forEach(addAccount);
-        else checkedEmpty.add(t.symbol);
-      }catch(e){ /* unchecked: previous holding is kept below */ }
-    }));
+    let ataOk=false;
+    try{
+      const web3=await loadSolana();
+      const owner=new web3.PublicKey(wallet.address);
+      const jobs=[];
+      TOKENS.filter(t=>t.mint&&t.symbol!=="SOL").forEach(t=>{
+        [TOKEN_PROGRAM_ID,TOKEN_2022_PROGRAM_ID].forEach(pid=>{
+          jobs.push({t:t,ata:associatedTokenAddress(web3,owner,new web3.PublicKey(t.mint),new web3.PublicKey(pid)).toBase58()});
+        });
+      });
+      const res=await rpc("getMultipleAccounts",
+        [jobs.map(j=>j.ata),{encoding:"jsonParsed",commitment:"confirmed"}]);
+      const values=(res&&res.value)||[];
+      ataOk=true; tokenScanOk=true;
+      const found=new Set();
+      values.forEach((acc,i)=>{
+        if(!acc) return;
+        found.add(jobs[i].t.symbol);
+        addAccount({pubkey:jobs[i].ata,account:acc});
+      });
+      TOKENS.filter(t=>t.mint&&t.symbol!=="SOL").forEach(t=>{
+        if(!found.has(t.symbol)) checkedEmpty.add(t.symbol);
+      });
+    }catch(e){ /* ATA path unavailable: fall through to scans below */ }
+    if(!ataOk){
+      /* Sequential scans only — parallel bursts rate-limit every RPC. */
+      for(const programId of ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA","TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"]){
+        try{
+          const scan=await tokenAccountsEverywhere({programId:programId});
+          tokenScanOk=true;
+          scan.accounts.forEach(addAccount);
+        }catch(e){ /* per-mint checks below */ }
+      }
+      for(const t of TOKENS.filter(t=>t.mint&&t.symbol!=="SOL")){
+        try{
+          const scan=await tokenAccountsEverywhere({mint:t.mint});
+          tokenScanOk=true;
+          if(scan.accounts.length) scan.accounts.forEach(addAccount);
+          else checkedEmpty.add(t.symbol);
+        }catch(e){ /* unchecked: previous holding is kept below */ }
+      }
+    }
     /* Merge, never overwrite with empty on failure: keep a previously
        known token unless a mint check proved it empty. */
     Object.entries(prevHoldings).forEach(([sym,amt])=>{
       if(sym!=="SOL"&&!(next[sym]>0)&&Number(amt)>0&&!checkedEmpty.has(sym)) next[sym]=Number(amt);
     });
-    if(!tokenScanOk&&!unknown.length&&unknownHoldings.length) unknown.push(...unknownHoldings);
+    /* Unknown (non-ATA-listed) tokens are only refreshed by a program
+       scan; when the ATA path answered, keep the last known unknowns
+       instead of wiping them. */
+    if(!unknown.length&&unknownHoldings.length) unknown.push(...unknownHoldings);
     const changed=JSON.stringify(next)!==JSON.stringify(holdings)||JSON.stringify(unknown)!==JSON.stringify(unknownHoldings);
     const prevKnown=store.get("lastKnownHoldings:"+wallet.address,null);
     holdings=next; unknownHoldings=unknown; walletLoaded=true; balanceError=false; balanceUpdatedAt=Date.now();
@@ -895,6 +929,13 @@ async function refreshWalletBalances(force){
     /* Modal lives outside <main>, so re-rendering Wallet behind the
        Send/Swap success sheet is safe and keeps asset rows current. */
     if(changed&&user&&currentPage==="wallet") softRerender();
+    /* Home balance/note update via renderDynamic above; a soft rerender
+       also refreshes breakdown-dependent markup — skip it while the user
+       is typing in the Home ask bar so their text/focus survives. */
+    if(changed&&user&&currentPage==="home"){
+      const ask=$("homeAskInput");
+      if(!ask||(!ask.value.trim()&&document.activeElement!==ask)) softRerender();
+    }
   }catch(e){ balanceError=true; /* keep last known balance, but say so honestly */ }
   balanceRefreshing=false; renderDynamic();
   if(balanceRefreshQueued){ balanceRefreshQueued=false; refreshWalletBalances(true); }
