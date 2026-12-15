@@ -26,11 +26,11 @@ button{font:inherit;cursor:pointer}input,select,textarea{font:inherit}img{max-wi
 .browser{width:min(1180px,100%);background:var(--panel2);border:2px solid #CFC7B2;border-radius:26px;overflow:hidden;box-shadow:var(--shadow)}
 .browserbar{background:#DDD6C4;padding:10px 14px;display:flex;align-items:center;gap:8px;border-bottom:1px solid #CFC7B2}
 .dot{width:11px;height:11px;border-radius:50%}.url{flex:1;background:var(--panel2);border:1px solid #CFC7B2;border-radius:999px;padding:7px 14px;font-size:12px;font-weight:700;color:var(--muted);text-align:center}
-.authlayout{display:grid;grid-template-columns:1.15fr .85fr}
+.authlayout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
 .authleft{background:radial-gradient(circle at 85% 15%,rgba(53,224,127,.25),transparent 45%),var(--dark);color:#fff;padding:30px;overflow:hidden;position:relative;min-height:640px}
-.authleft h1{font-size:38px;line-height:1.12;letter-spacing:-.7px;margin:28px 0 12px;position:relative;z-index:3;animation:up .7s both}
+.authleft h1{font-size:38px;line-height:1.12;letter-spacing:-.7px;margin:28px 0 12px;position:relative;z-index:3;color:#FFFFFF;opacity:1;animation:up .45s both}
 .authleft h1 em{color:#35E07F;font-style:normal}
-.authleft p{color:#B9CFC1;font-size:15px;line-height:1.6;font-weight:700;max-width:400px;position:relative;z-index:3;animation:up .7s .12s both}
+.authleft p{color:#DCEBE1;font-size:15px;line-height:1.6;font-weight:700;max-width:400px;position:relative;z-index:3;opacity:1;animation:up .45s .05s both}
 .phone{position:absolute;right:28px;bottom:-165px;width:252px;background:var(--panel);color:var(--ink);border-radius:38px;border:9px solid #06150E;padding:16px 14px 22px;transform:rotate(-5deg);box-shadow:0 30px 60px rgba(0,0,0,.45);animation:phoneIn 1s .25s cubic-bezier(.2,.9,.25,1.15) both;z-index:2}
 @keyframes phoneIn{from{opacity:0;transform:translateY(90px) rotate(-5deg)}to{opacity:1;transform:translateY(0) rotate(-5deg)}}
 .notch{width:82px;height:20px;background:#06150E;border-radius:999px;margin:-6px auto 12px}
@@ -40,14 +40,14 @@ button{font:inherit;cursor:pointer}input,select,textarea{font:inherit}img{max-wi
 .chartcard{background:var(--dark);color:#fff;border-radius:19px;padding:14px}
 .phone .chartcard{margin-top:11px;animation:up .6s 1.1s both}
 .chartcard small{color:#B9CFC1;font-weight:850;font-size:11px}.price{font-size:23px;font-weight:900;margin:2px 0}.up{color:#35E07F}
-.spark{width:100%;height:56px}.spark path{fill:none;stroke:#35E07F;stroke-width:4;stroke-linecap:round;stroke-dasharray:340;stroke-dashoffset:340;animation:draw 1.4s 1.25s ease forwards}
+.spark{display:block;width:100%;height:56px}.spark .line{fill:none;stroke:#35E07F;stroke-width:4;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;animation:draw 1.4s 1.25s ease forwards}.spark .area{fill:rgba(53,224,127,.16);stroke:none}
 .confirmbar{margin-top:10px;background:var(--green);color:#fff;text-align:center;border-radius:999px;padding:12px;font-weight:900;font-size:14px}
 .floatcard{position:absolute;left:28px;bottom:92px;background:var(--panel2);color:var(--ink);border-radius:18px;padding:13px 15px;box-shadow:0 18px 38px rgba(0,0,0,.32);z-index:3;animation:floaty 3.4s ease-in-out infinite;max-width:235px}
 .floatcard b{font-size:14px;display:block}.floatcard span{color:var(--muted);font-size:12px;font-weight:800}
 .livepill{position:absolute;left:28px;bottom:196px;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.2);color:#EAF4EE;border-radius:999px;padding:9px 14px;font-weight:850;font-size:13px;z-index:3;animation:floaty 4s .6s ease-in-out infinite}
 .ph-balance{margin-top:14px;background:var(--green);color:#fff;border-radius:20px;padding:15px;animation:up .6s .7s both}
 .ph-balance small{color:#D8F5E4;font-weight:850}.ph-balance b{font-size:25px;display:block;margin:3px 0}.ph-balance span{font-size:12px;font-weight:800;color:#D8F5E4}
-.authright{padding:32px;background:var(--panel2)}
+.authright{padding:32px;background:var(--panel2);min-width:0}.authleft{min-width:0}
 .authright h2{margin:0;font-size:27px;letter-spacing:-.4px}.sub{color:var(--muted);font-weight:750;font-size:14px;margin:7px 0 20px;line-height:1.55}
 label{display:block;font-weight:900;font-size:13px;margin:14px 0 7px}
 .field{width:100%;background:#fff;border:1.5px solid #CFC7B2;border-radius:16px;padding:15px;font-weight:700;color:var(--ink);font-size:15px;outline:none}
@@ -58,7 +58,7 @@ label{display:block;font-weight:900;font-size:13px;margin:14px 0 7px}
 .btn.google{background:#fff;border:1.5px solid #CFC7B2;color:var(--ink);display:flex;gap:10px;align-items:center;justify-content:center}
 .btn.google svg{width:19px;height:19px}
 .or{display:flex;align-items:center;gap:12px;color:#68776D;font-weight:850;font-size:12px;margin:18px 0 2px}.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
-.codeboxes{display:flex;gap:8px;margin-top:14px}.codeboxes input{flex:1;min-width:0;background:#F3EFE3;border:1.5px solid var(--line);border-radius:14px;padding:14px 0;text-align:center;font-weight:900;font-size:19px;outline:none}
+.codeboxes{display:flex;gap:8px;margin-top:14px;width:100%;max-width:100%}.codeboxes input{flex:1 1 0;width:0;min-width:0;max-width:calc((100% - 40px)/6);box-sizing:border-box;background:#F3EFE3;border:1.5px solid var(--line);border-radius:14px;padding:14px 0;text-align:center;font-weight:900;font-size:19px;outline:none}
 .codeboxes input:focus{border-color:var(--green)}
 .small{color:#68776D;font-size:12px;line-height:1.55;font-weight:700;margin-top:15px;text-align:center}
 .switchline{text-align:center;font-weight:850;font-size:14px;margin-top:15px}.switchline button{background:none;border:0;color:var(--deep);font-weight:900;padding:0}
@@ -120,8 +120,8 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .askpill{margin:16px 0;background:#fff;border:1.5px solid #CFC7B2;border-radius:999px;padding:7px;display:flex;align-items:center;gap:10px;width:100%;text-align:left}
 .askpill .ic{width:40px;height:40px;border-radius:50%;background:var(--circle);display:grid;place-items:center;flex:0 0 auto}
 .askpill svg{width:19px;height:19px;stroke:var(--dark);fill:none;stroke-width:2.2;stroke-linecap:round}
-.askpill span{flex:1;color:#5A6B60;font-weight:700}
-.ailabel{background:var(--dark);color:#35E07F;border-radius:999px;padding:7px 12px;font-weight:900;font-size:12px}
+.askpill>span:nth-child(2){flex:1;min-width:0;color:#5A6B60;font-weight:700}
+.ailabel{background:var(--dark);color:#35E07F;border-radius:999px;padding:7px 12px;font-weight:900;font-size:12px;flex:0 0 auto}
 .balancecard{background:var(--green);color:#fff;border-radius:26px;padding:22px;display:flex;align-items:center;gap:16px;box-shadow:0 14px 30px rgba(0,177,79,.25)}
 .balancecard small{color:#D8F5E4;font-weight:850}.balancecard .amt{font-size:38px;font-weight:900;letter-spacing:-.6px;margin:4px 0}
 .balancecard p{margin:0;color:#D8F5E4;font-weight:750;font-size:13px}
@@ -133,7 +133,7 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .darkchart small{color:#B9CFC1;font-weight:850}.darkchart .price{font-size:31px;font-weight:900}
 .ranges{display:flex;gap:7px;margin-top:10px}.ranges button{background:rgba(255,255,255,.1);color:#DCE8DF;border:0;border-radius:999px;padding:7px 13px;font-weight:850;font-size:12px}
 .ranges button.on{background:var(--green);color:#fff}
-.bigchart{width:100%;height:110px;margin-top:8px}.bigchart path{fill:none;stroke:#35E07F;stroke-width:4;stroke-linecap:round;stroke-dasharray:700;stroke-dashoffset:700;animation:draw 1.5s ease forwards}
+.bigchart{display:block;width:100%;height:110px;margin-top:8px}.bigchart .line{fill:none;stroke:#35E07F;stroke-width:4;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;animation:draw 1.5s ease forwards}.bigchart .area{fill:rgba(53,224,127,.14);stroke:none}
 .quick{display:grid;grid-template-columns:repeat(4,1fr);gap:11px}
 .qaction{background:#F3EFE3;border:1.5px solid var(--line);border-radius:20px;padding:15px 8px;text-align:center;font-weight:900;font-size:13px;color:var(--ink)}
 .qcircle{width:52px;height:52px;border-radius:50%;background:var(--circle);display:grid;place-items:center;margin:0 auto 8px}
@@ -147,11 +147,11 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .chathead{display:flex;align-items:center;gap:11px;padding-bottom:14px;border-bottom:1px solid #E7E1D1}
 .onlinewrap{position:relative}.onlinedot{position:absolute;right:-2px;bottom:-2px;width:13px;height:13px;border-radius:50%;background:#2EE59D;border:3px solid var(--bg)}
 .chatlog{display:flex;flex-direction:column;gap:12px;padding:16px 0;min-height:340px}
-.msgrow{display:flex;gap:8px;align-items:flex-end;animation:up .45s both}.msgrow.me{justify-content:flex-end}
-.mini{width:30px;height:30px;border-radius:11px;background:var(--green);display:grid;place-items:center;flex:0 0 auto}.mini svg{width:17px;height:17px}
+.msgrow{display:flex;gap:8px;align-items:flex-start;animation:up .45s both}.msgrow.me{justify-content:flex-end}
+.miniavatar{width:34px;height:34px;border-radius:12px;background:var(--green);display:grid;place-items:center;flex:0 0 auto;margin-top:2px}.miniavatar svg{width:21px;height:21px}
 .bubble{max-width:80%;background:var(--panel2);border:1px solid #E7E1D1;border-radius:20px 20px 20px 6px;padding:13px 15px;font-size:15px;line-height:1.55;color:#284239;box-shadow:0 5px 16px rgba(0,60,35,.05)}
 .bubble.me{background:var(--green);color:#fff;border:0;border-radius:20px 20px 6px 20px;font-weight:650}
-.incard{max-width:86%;margin-left:38px;animation:up .5s both}
+.incard{max-width:86%;margin-left:42px;animation:up .5s both}
 .incard .chartcard{padding:16px}.incard .price{font-size:27px}
 .statgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
 .stat{background:rgba(255,255,255,.07);border-radius:14px;padding:9px}.stat small{display:block;color:#A9BDB2;font-size:10px;font-weight:900}.stat b{font-size:14px;color:#fff}
@@ -218,7 +218,7 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .mrow:first-child{border-top:0}.mrank{font-weight:900;color:#68776D;text-align:center}
 .tokcell{display:flex;gap:11px;align-items:center}.tokcell b{display:block}.tokcell span{color:#5A6B60;font-size:12px;font-weight:750}
 .num{text-align:right}.num b{display:block}.num span{font-size:12px;font-weight:850}
-.mini{width:84px;height:34px}.mini path{fill:none;stroke:var(--green);stroke-width:3;stroke-linecap:round}.mini .d{stroke:var(--red)}
+.mini{display:block;width:84px;height:34px;background:none}.mini .line{fill:none;stroke:var(--green);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.mini .area{fill:rgba(0,177,79,.15);stroke:none}.mini.down .line{stroke:var(--red)}.mini.down .area{fill:rgba(255,77,109,.14)}
 /* Settings */
 .profilecard{background:var(--dark);color:#fff;border-radius:24px;padding:18px;display:flex;gap:15px;align-items:center;flex-wrap:wrap}
 .profilecard h2{margin:0;font-size:22px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -347,7 +347,7 @@ const I = {
   bots:'<svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M8.5 4h7"/><circle cx="9" cy="13.5" r="1" fill="currentColor"/><circle cx="15" cy="13.5" r="1" fill="currentColor"/><path d="M9.5 16.5h5"/></svg>',
   wallet:'<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v1"/><path d="M3 7v10a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1.2" fill="currentColor"/></svg>',
   markets:'<svg viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="m7 15 4-5 3 3 5-7"/><path d="M15 6h4v4"/></svg>',
-  settings:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5 5l2.1 2.1M16.9 16.9 19 19M19 5l-2.1 2.1M7.1 16.9 5 19"/></svg>',
+  settings:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="6.4"/><path stroke-width="3.4" d="M12 2.8v3.4M12 17.8v3.4M2.8 12h3.4M17.8 12h3.4M5.5 5.5l2.4 2.4M16.1 16.1l2.4 2.4M18.5 5.5l-2.4 2.4M7.9 16.1l-2.4 2.4"/></svg>',
   bell:'<svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>',
   search:'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>',
   send:'<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
@@ -368,18 +368,19 @@ const I = {
   glogo:'<svg viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.7-.4-3.9z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.7-.4-3.9z"/></svg>'
 };
 const logoMark = (cls="") => '<div class="mark '+cls+'"><svg viewBox="0 0 48 48"><path d="M8 13h32M24 13v24" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path d="M10 36l9-8 7 5 12-12" stroke="#0B2419" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>';
+const tMarkSvg = '<svg viewBox="0 0 48 48"><path d="M8 13h32M24 13v24" stroke="#fff" stroke-width="7" stroke-linecap="round" fill="none"/><path d="M10 36l9-8 7 5 12-12" stroke="#0B2419" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const solLogo = '<svg viewBox="0 0 100 100"><defs><linearGradient id="solg" x1="0" y1="100" x2="100" y2="0"><stop offset="0" stop-color="#9945FF"/><stop offset="1" stop-color="#14F195"/></linearGradient></defs><path fill="url(#solg)" d="M24 22h58L68 38H10zM10 78h58l14-16H24zM24 50h58L68 66H10z" transform="translate(4 0)"/></svg>';
 
 /* ---------- Data ---------- */
 const TOKENS = [
-  {symbol:"SOL",name:"Solana",id:"solana",mint:"So11111111111111111111111111111111111111112",decimals:9,color:"#000000",price:142.60,change:4.2,volume:3.8e9,image:""},
-  {symbol:"BTC",name:"Bitcoin",id:"bitcoin",mint:"",decimals:8,color:"#F7931A",price:97420,change:-1.1,volume:48.2e9,image:""},
-  {symbol:"BONK",name:"BONK",id:"bonk",mint:"DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",decimals:5,color:"#F5A623",price:0.000040,change:12.0,volume:412e6,image:""},
-  {symbol:"JUP",name:"Jupiter",id:"jupiter-exchange-solana",mint:"JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",decimals:6,color:"#1B8C6E",price:0.86,change:-1.8,volume:96e6,image:""},
-  {symbol:"USDC",name:"USD Coin",id:"usd-coin",mint:"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",decimals:6,color:"#2775CA",price:1,change:0,volume:7.9e9,image:""},
-  {symbol:"WIF",name:"dogwifhat",id:"dogwifcoin",mint:"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",decimals:6,color:"#C98BB9",price:2.14,change:6.4,volume:288e6,image:""},
-  {symbol:"POPCAT",name:"Popcat",id:"popcat",mint:"7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",decimals:9,color:"#E8B4B8",price:0.92,change:3.1,volume:74e6,image:""},
-  {symbol:"RAY",name:"Raydium",id:"raydium",mint:"4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",decimals:6,color:"#5B6ABF",price:4.62,change:2.3,volume:61e6,image:""}
+  {symbol:"SOL",name:"Solana",id:"solana",mint:"So11111111111111111111111111111111111111112",decimals:9,color:"#000000",price:142.60,base:142.60,change:4.2,volume:3.8e9,image:""},
+  {symbol:"BTC",name:"Bitcoin",id:"bitcoin",mint:"",decimals:8,color:"#F7931A",price:97420,base:97420,change:-1.1,volume:48.2e9,image:""},
+  {symbol:"BONK",name:"BONK",id:"bonk",mint:"DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",decimals:5,color:"#F5A623",price:0.000040,base:0.000040,change:12.0,volume:412e6,image:""},
+  {symbol:"JUP",name:"Jupiter",id:"jupiter-exchange-solana",mint:"JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",decimals:6,color:"#1B8C6E",price:0.86,base:0.86,change:-1.8,volume:96e6,image:""},
+  {symbol:"USDC",name:"USD Coin",id:"usd-coin",mint:"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",decimals:6,color:"#2775CA",price:1,base:1,change:0,volume:7.9e9,image:""},
+  {symbol:"WIF",name:"dogwifhat",id:"dogwifcoin",mint:"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",decimals:6,color:"#C98BB9",price:2.14,base:2.14,change:6.4,volume:288e6,image:""},
+  {symbol:"POPCAT",name:"Popcat",id:"popcat",mint:"7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",decimals:9,color:"#E8B4B8",price:0.92,base:0.92,change:3.1,volume:74e6,image:""},
+  {symbol:"RAY",name:"Raydium",id:"raydium",mint:"4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",decimals:6,color:"#5B6ABF",price:4.62,base:4.62,change:2.3,volume:61e6,image:""}
 ];
 const tokenBy = sym => TOKENS.find(t=>t.symbol===String(sym||"").toUpperCase()) || TOKENS[0];
 function tokenLogo(t,size){
@@ -404,11 +405,17 @@ const PUBLISHERS = [
             {token:"RAY",side:"Long",lev:2,when:"Closed 4 days ago · SL hit",pnl:-2.2,usd:-22.00,entry:4.72,exit:4.62,size:1000,tp:5.10,sl:4.62,fees:1.12}]}
 ];
 
+function scaledTrade(h){ const t=tokenBy(h.token),k=t.price/(t.base||t.price);
+  return Object.assign({},h,{entry:h.entry*k,exit:h.exit*k,tp:h.tp*k,sl:h.sl*k}); }
+function scaledOpen(o){ const t=tokenBy(o.token),dir=o.side==="Short"?-1:1;
+  const entry=t.price/(1+dir*(o.pnl/100));
+  return Object.assign({},o,{entry:entry,tp:entry*(o.tp/o.entry),sl:entry*(o.sl/o.entry)}); }
 /* ---------- State ---------- */
 const DEFAULT_SETTINGS = {maxLev:5,riskPct:1,dailyCap:50,confirmTrade:true,confirmSend:true,publishDefault:false,
   copyMax:100,copyStop:15,currency:"NGN",owomintAccept:"Any token",explain:"Simple",briefing:true,alerts:true,copyAlerts:true,
   theme:"Light",twofa:false,xLinked:false};
 let settings = Object.assign({},DEFAULT_SETTINGS,store.get("settings",{}));
+settings.maxLev=Math.min(5,Number(settings.maxLev)||5);
 let user = store.get("user",null);
 let wallet = store.get("wallet",null);
 let balance = store.get("balance",1248.30);
@@ -424,7 +431,8 @@ let currentPage = "home";
 let authMode = "login";
 let pendingEmail = "";
 let chatStarted = false;
-function saveAll(){ store.set("settings",settings); store.set("user",user); store.set("wallet",wallet);
+function totalBalance(){ return Object.entries(holdings).reduce((sum,[sym,amt])=>sum+(Number(amt)||0)*tokenBy(sym).price,0); }
+function saveAll(){ balance=totalBalance(); store.set("settings",settings); store.set("user",user); store.set("wallet",wallet);
   store.set("balance",balance); store.set("holdings",holdings); store.set("activity",activity); store.set("copied",copied); }
 const B58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 function base58(bytes){ let n=0n; for(const b of bytes) n=(n<<8n)+BigInt(b); let s=""; while(n>0n){s=B58[Number(n%58n)]+s;n/=58n;} for(const b of bytes){ if(b===0)s="1"+s; else break; } return s||"1"; }
@@ -470,8 +478,9 @@ function sparkSvg(pts,w,h,cls){
   const step=Math.max(1,Math.floor(pts.length/48)),sample=[];
   for(let i=0;i<pts.length;i+=step) sample.push(pts[i]);
   if(sample[sample.length-1]!==pts[pts.length-1]) sample.push(pts[pts.length-1]);
-  const d=sample.map((p,i)=>((i/(sample.length-1))*w).toFixed(1)+","+(h-4-((p-min)/range)*(h-10)).toFixed(1)).join(" L");
-  return '<svg class="'+(cls||"spark")+'" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none"><path d="M'+d+'"/></svg>';
+  const pts2=sample.map((p,i)=>[((i/(sample.length-1))*w).toFixed(1),(h-4-((p-min)/range)*(h-10)).toFixed(1)]);
+  const d=pts2.map(p=>p[0]+","+p[1]).join(" L");
+  return '<svg class="'+(cls||"spark")+'" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none"><path class="area" d="M0,'+h+' L'+d+' L'+w+','+h+' Z"/><path class="line" pathLength="100" d="M'+d+'"/></svg>';
 }
 function fallbackSpark(token){ const pts=[],n=28; for(let i=0;i<n;i++){ const t=i/(n-1); pts.push(token.price*(0.92+0.04*Math.sin(t*8)+0.07*t*(token.change>=0?1:-0.6))); } return pts; }
 </script>
@@ -490,7 +499,7 @@ function authLeft(signup){
     + (signup
       ? '<h1>Your wallet,<br><em>created for you.</em></h1><p>Sign up in one minute. We generate your Solana wallet, you keep full control, and you can export it anytime.</p>'
       : '<h1>Ask anything.<br><em>Trade with rules.</em><br>Pay in any token.</h1><p>Your personal crypto agent on Solana, with live CoinGecko data and a wallet generated for you.</p>')
-    + '<div class="livepill">● Live market data</div>'
+    + '<div class="livepill" data-live>● Prices may be delayed</div>'
     + '<div class="floatcard">'+(signup
         ? '<b>Wallet ready ✓</b><span>Solana mainnet</span><br><span class="green" style="font-weight:900">No seed phrase to write down</span>'
         : '<b>Position ready</b><span>Long SOL · 5x · TP +8% · SL -3%</span><br><span class="green" style="font-weight:900">Risk guard ✓ inside your limits</span>')
@@ -626,8 +635,8 @@ function goPage(page){
 function renderDynamic(){
   document.querySelectorAll("[data-price]").forEach(el=>{ const t=tokenBy(el.dataset.price);
     el.innerHTML=fmtPrice(t.price)+' <span class="'+(t.change>=0?"up":"")+'" style="'+(t.change<0?"color:#FF8FA3":"")+'">'+pct(t.change)+'</span>'; });
-  document.querySelectorAll("[data-balance]").forEach(el=>{ el.textContent=fmtUsd(balance); });
-  document.querySelectorAll("[data-live]").forEach(el=>{ el.textContent=liveData?"● Live CoinGecko data":"● Market data"; });
+  balance=totalBalance(); document.querySelectorAll("[data-balance]").forEach(el=>{ el.textContent=fmtUsd(balance); });
+  document.querySelectorAll("[data-live]").forEach(el=>{ el.textContent=liveData?"● Live CoinGecko data":"● Prices may be delayed"; });
 }
 /* ---------- Modal ---------- */
 function openModal(html){ $("modalRoot").innerHTML='<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="modal">'+html+'</div></div>'; }
@@ -641,11 +650,12 @@ function drawQR(elId,text,size){
 
 /* ---------- Home ---------- */
 let homeRange=7;
+function greeting(){ const h=new Date().getHours(); return h<12?"Good morning":h<17?"Good afternoon":"Good evening"; }
 function viewHome(){
   const sol=tokenBy("SOL"),btc=tokenBy("BTC");
   const quick=[["chat","Ask Agent",I.chat],["markets","Trade",I.markets],["wallet","Send",I.send],["scan","Scan",I.scan],
                ["bots","Copy Bots",I.bots],["markets","Charts",I.chart],["settings","Alerts",I.bell],["settings","More",I.grid]];
-  return '<div class="toprow"><div class="greet"><small>Good morning</small><h1>Hi, '+esc(displayName())+'</h1></div>'
+  return '<div class="toprow"><div class="greet"><small>'+greeting()+'</small><h1>Hi, '+esc(displayName())+'</h1></div>'
     +'<div style="margin-left:auto;display:flex;gap:9px"><button class="iconbtn" onclick="toast(\'3 alerts: SOL price, copy update, payment received.\')" aria-label="Notifications">'+I.bell+'<span class="badge-dot">3</span></button>'
     +'<button class="iconbtn" onclick="goPage(\'settings\')" aria-label="Settings">'+I.settings+'</button></div></div>'
     +'<button class="askpill" onclick="goPage(\'chat\')"><span class="ic">'+I.search+'</span><span>Ask anything… chart, trade, send</span><span class="ailabel">AI</span></button>'
@@ -663,7 +673,7 @@ function viewHome(){
     +'<div class="panel rise3" style="margin-top:14px"><h3>Happening now</h3><p style="font-weight:750;line-height:1.55;margin:6px 0 0">SOL holds support as traders watch the next breakout level.</p>'
     +'<div class="tickerrow"><span>SOL '+fmtPrice(sol.price)+' <span class="'+pctClass(sol.change)+'">'+pct(sol.change)+'</span></span>'
     +'<span>BTC '+fmtPrice(btc.price)+' <span class="'+pctClass(btc.change)+'">'+pct(btc.change)+'</span></span>'
-    +'<span data-live>● Market data</span></div></div>'
+    +'<span data-live>● Prices may be delayed</span></div></div>'
     +'<button class="askbar" onclick="goPage(\'chat\')"><span>Ask Tokay Agent anything…</span><span class="sendpill">Send</span></button>';
 }
 function setHomeRange(days){ homeRange=days; goPage("home"); }
@@ -676,7 +686,7 @@ async function drawHomeChart(days){
 /* ---------- Chat agent ---------- */
 function viewChat(){
   return '<div class="chathead"><div class="onlinewrap">'+logoMark()+'<span class="onlinedot"></span></div>'
-    +'<div style="flex:1"><b style="font-size:17px">Tokay Agent</b><div style="color:var(--deep);font-weight:800;font-size:12px">● Online · <span data-live>market data</span></div></div>'
+    +'<div style="flex:1"><b style="font-size:17px">Tokay Agent</b><div style="color:var(--deep);font-weight:800;font-size:12px">● Online · <span data-live>prices may be delayed</span></div></div>'
     +'<button class="iconbtn" onclick="newChat()" aria-label="New chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>'
     +'<button class="iconbtn" onclick="goPage(\'settings\')" aria-label="Settings">'+I.settings+'</button></div>'
     +'<div class="chips">'+["SOL chart","Why is BONK pumping?","My wallet","Copy a bot","Trending tokens","Help"].map((c,i)=>'<button class="chip'+(i===0?" on":"")+'" onclick="askChip(this)">'+c+'</button>').join("")+'</div>'
@@ -707,7 +717,7 @@ function addUser(text){
 }
 function addAgent(html){
   const log=$("chatlog"); if(!log) return;
-  log.insertAdjacentHTML("beforeend",'<div class="msgrow"><div class="mini">'+logoMark("sm").replace('class="mark sm"','style="display:grid;place-items:center"')+'</div><div class="bubble">'+html+'</div></div>');
+  log.insertAdjacentHTML("beforeend",'<div class="msgrow"><div class="miniavatar">'+tMarkSvg+'</div><div class="bubble">'+html+'</div></div>');
   if(log.lastElementChild&&log.lastElementChild.scrollIntoView)log.lastElementChild.scrollIntoView({behavior:"smooth",block:"end"});
 }
 function addCard(html){
@@ -718,7 +728,7 @@ function addCard(html){
 function showTyping(){
   const log=$("chatlog"); if(!log) return null;
   const d=document.createElement("div"); d.className="typing"; d.id="typingRow";
-  d.innerHTML='<div class="mini">'+logoMark("sm").replace('class="mark sm"','style="display:grid;place-items:center"')+'</div><div class="dots"><i></i><i></i><i></i></div> Tokay Agent is checking live data…';
+  d.innerHTML='<div class="miniavatar">'+tMarkSvg+'</div><div class="dots"><i></i><i></i><i></i></div> Tokay Agent is checking live data…';
   log.appendChild(d); if(d.scrollIntoView)d.scrollIntoView({behavior:"smooth",block:"end"}); return d;
 }
 function findTokenIn(text){
@@ -953,7 +963,7 @@ function viewPublisher(id){
   const p=PUBLISHERS.find(x=>x.id===id); if(!p) return;
   currentPage="bots";
   document.querySelectorAll("[data-nav]").forEach(b=>b.classList.toggle("on",b.dataset.nav==="bots"));
-  const o=p.open;
+  const o=scaledOpen(p.open);
   $("main").innerHTML='<section class="page on"><button class="backlink" onclick="goPage(\'bots\')">← Back to Bots</button>'
     +'<div class="profilehead"><div class="avatar" style="width:72px;height:72px;background:'+p.color+';font-size:28px;border:4px solid var(--circle)">'+p.initial+'</div>'
     +'<div><h2>'+p.name+(p.verified?' <span class="tick">✓</span><span class="verified">Verified</span>':"")+'</h2>'
@@ -969,7 +979,7 @@ function viewPublisher(id){
     +'<h3>Open position</h3>'
     +tradeRow(p,{token:o.token,side:o.side,lev:o.lev,when:"Entry "+fmtPrice(o.entry)+" · TP "+fmtPrice(o.tp)+" · SL "+fmtPrice(o.sl)+" · "+o.when,pnl:o.pnl},true)
     +'<h3 style="margin-top:18px">Recent trades</h3>'
-    +p.history.map((h,i)=>tradeRow(p,h,false,i)).join("")
+    +p.history.map((h,i)=>tradeRow(p,scaledTrade(h),false,i)).join("")
     +'</section>';
   window.scrollTo({top:0});
 }
@@ -982,7 +992,8 @@ function tradeRow(p,h,isOpen,idx){
 }
 function viewTx(pubId,idx){
   const p=PUBLISHERS.find(x=>x.id===pubId); if(!p) return;
-  const h=idx<0?{token:p.open.token,side:p.open.side,lev:p.open.lev,pnl:p.open.pnl,usd:p.open.pnl*10,entry:p.open.entry,exit:tokenBy(p.open.token).price,size:1000,tp:p.open.tp,sl:p.open.sl,fees:1.85,when:p.open.when}:p.history[idx];
+  const so=scaledOpen(p.open);
+  const h=idx<0?{token:so.token,side:so.side,lev:so.lev,pnl:so.pnl,usd:so.pnl*10,entry:so.entry,exit:tokenBy(so.token).price,size:1000,tp:so.tp,sl:so.sl,fees:1.85,when:so.when}:scaledTrade(p.history[idx]);
   const t=tokenBy(h.token);
   const hash=randomAddress()+randomAddress().slice(0,20);
   const tpHit=h.pnl>0;
@@ -1028,7 +1039,7 @@ function viewWallet(){
     +'<button class="qaction" onclick="openReceive()"><span class="qcircle">'+I.receive+'</span>Receive</button>'
     +'<button class="qaction" onclick="openSwap()"><span class="qcircle">'+I.swap+'</span>Swap</button>'
     +'<button class="qaction" onclick="openScan()"><span class="qcircle">'+I.scan+'</span>Scan</button></div>'
-    +'<div class="cols"><div class="panel"><h2>Your assets</h2><div class="hint" data-live>● Market data</div>'+assets+'</div>'
+    +'<div class="cols"><div class="panel"><h2>Your assets</h2><div class="hint" data-live>● Prices may be delayed</div>'+assets+'</div>'
     +'<div><div class="panel"><h2>Receive</h2><div class="hint">Your Solana wallet address</div>'
     +'<div class="addrbox" style="margin-top:10px">'+esc(wallet.address)+'</div>'
     +'<div class="btnrow"><button class="btn" onclick="copyText(\''+wallet.address+'\')">Copy address</button><button class="btn ghost" onclick="openReceive()">Show QR</button></div></div>'
@@ -1249,7 +1260,7 @@ function viewMarkets(){
   if(marketCat==="Watchlist") list=list.filter(t=>holdings[t.symbol]>0);
   if(marketQuery) list=list.filter(t=>(t.symbol+" "+t.name).toLowerCase().includes(marketQuery.toLowerCase()));
   return '<div class="toprow"><div><h1>Markets</h1><div class="topsub">Live prices, trending tokens and top movers</div></div>'
-    +'<span class="verified" style="margin-left:auto;padding:10px 15px;font-size:13px" data-live>● Market data</span></div>'
+    +'<span class="verified" style="margin-left:auto;padding:10px 15px;font-size:13px" data-live>● Prices may be delayed</span></div>'
     +'<div class="searchbar"><span class="ic">'+I.search+'</span><input placeholder="Search any token… SOL, BONK, JUP" value="'+esc(marketQuery)+'" oninput="marketQuery=this.value;refreshMarketList()"></div>'
     +'<div class="chips">'+cats.map(c=>'<button class="chip'+(marketCat===c?" on":"")+'" onclick="marketCat=\''+c+'\';goPage(\'markets\')">'+c+'</button>').join("")+'</div>'
     +'<div class="hero-chart"><div><small>SOLANA · SOL / USD</small><div class="price" data-price="SOL">'+fmtPrice(sol.price)+' <span class="up">'+pct(sol.change)+'</span></div>'
@@ -1266,7 +1277,7 @@ function marketRows(list){
   return list.map((t,i)=>'<div class="mrow"><div class="mrank">#'+(i+1)+'</div>'
     +'<div class="tokcell">'+tokenLogo(t)+'<div><b>'+t.name+'</b><span>'+t.symbol+'</span></div></div>'
     +'<div class="num"><b>'+fmtPrice(t.price)+'</b><span class="'+pctClass(t.change)+'">'+pct(t.change)+'</span></div>'
-    +sparkSvg(t.spark&&t.spark.length>4?t.spark:fallbackSpark(t),90,36,"mini")
+    +sparkSvg(t.spark&&t.spark.length>4?t.spark:fallbackSpark(t),90,36,t.change<0?"mini down":"mini")
     +'<div class="num volcell"><b>'+fmtBig(t.volume)+'</b><span>24h volume</span></div>'
     +'<button class="btn" style="padding:11px 18px" onclick="openTrade(\''+t.symbol+'\')">Trade</button></div>').join("");
 }
@@ -1290,7 +1301,7 @@ let tradeState={symbol:"SOL",side:"long",lev:5};
 function openTrade(symbol){
   const t=tokenBy(symbol||"SOL");
   tradeState={symbol:t.symbol,side:"long",lev:Math.min(5,settings.maxLev)};
-  const levOptions=[1,2,3,5,10,20].filter(v=>v<=settings.maxLev);
+  const levOptions=[1,2,3,5].filter(v=>v<=settings.maxLev);
   if(!levOptions.includes(settings.maxLev)) levOptions.push(settings.maxLev);
   openModal('<div class="modalhead">'+tokenLogo(t,52)+'<div><h2>Trade '+t.symbol+'</h2><p>'+fmtPrice(t.price)+' <span class="'+pctClass(t.change)+'">'+pct(t.change)+'</span> · live CoinGecko price</p></div>'
     +'<button class="closebtn" onclick="closeModal()">×</button></div>'
@@ -1380,7 +1391,7 @@ function viewSettings(){
     +setRow("Export wallet","Move your wallet to Phantom anytime",'<button class="arrow" onclick="exportWallet()">›</button>')
     +'</div>'
     +'<div class="panel"><h3>Trading &amp; Risk</h3><div class="hint">Controls Chat and the Markets Trade popup</div>'
-    +setRow("Max leverage","",selSetting("maxLev",[[1,"1x"],[2,"2x"],[3,"3x"],[5,"5x"],[10,"10x"],[20,"20x"]]))
+    +setRow("Max leverage","",selSetting("maxLev",[[1,"1x"],[2,"2x"],[3,"3x"],[5,"5x"]]))
     +setRow("Risk per trade","",selSetting("riskPct",[[0.5,"0.5%"],[1,"1%"],[2,"2%"],[3,"3%"],[5,"5%"]]))
     +setRow("Daily loss cap","",selSetting("dailyCap",[[25,"$25"],[50,"$50"],[100,"$100"],[250,"$250"]]))
     +setRow("Confirm before every trade","",switchSetting("confirmTrade"))
