@@ -77,7 +77,7 @@ label{display:block;font-weight:900;font-size:13px;margin:14px 0 7px}
 .sidecard{margin-top:auto;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:13px;font-size:12px;line-height:1.55;color:#C9DCD0}
 .sidecard b{color:#fff;display:block;font-size:13px}
 .main{padding:24px;max-width:1180px;width:100%;margin:0 auto}
-.page{display:none}.page.on{display:block;animation:up .45s both}
+.page{display:none}.page.on{display:block;animation:up .45s both}.page.noanim{animation:none;opacity:1}.msgrow.noanim{animation:none;opacity:1}
 .toprow{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .toprow h1{margin:0;font-size:28px;letter-spacing:-.5px}.topsub{color:var(--muted);font-size:14px;font-weight:750;margin-top:4px;line-height:1.5}
 .iconbtn{width:44px;height:44px;border-radius:50%;background:var(--circle);display:grid;place-items:center;border:0;position:relative;flex:0 0 auto}
@@ -402,6 +402,24 @@ const TOKENS = [
   {symbol:"PYTH",name:"Pyth Network",id:"pyth-network",mint:"HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3",decimals:6,color:"#6C4CF1",price:null,base:0.16,change:null,volume:null,image:""}
 ];
 const tokenBy = sym => TOKENS.find(t=>t.symbol===String(sym||"").toUpperCase()) || TOKENS[0];
+// Last successful CoinGecko prices, cached so the app renders real (delayed)
+// numbers immediately instead of blanks while the network catches up.
+function loadPriceCache(){
+  const c=store.get("marketCache",null);
+  if(!c||!c.tokens) return;
+  TOKENS.forEach(t=>{ const v=c.tokens[t.id]; if(!v) return;
+    if(v.price!=null) t.price=v.price;
+    if(v.change!=null) t.change=v.change;
+    if(v.volume!=null) t.volume=v.volume;
+    if(v.image) t.image=v.image;
+    if(v.spark&&v.spark.length>4) t.spark=v.spark; });
+}
+function savePriceCache(){
+  const tokens={};
+  TOKENS.forEach(t=>{ if(t.price!=null) tokens[t.id]={price:t.price,change:t.change,volume:t.volume,image:t.image,spark:t.spark||null}; });
+  store.set("marketCache",{ts:Date.now(),tokens:tokens});
+}
+loadPriceCache();
 function tokenLogo(t,size){
   if(t.image) return '<div class="tlogo" '+(size?'style="width:'+size+'px;height:'+size+'px"':'')+'><img src="'+esc(t.image)+'" alt="'+esc(t.symbol)+' logo" onerror="this.parentNode.textContent=\''+esc(t.symbol[0])+'\'"></div>';
   if(t.symbol==="SOL") return '<div class="tlogo" style="background:#000'+(size?';width:'+size+'px;height:'+size+'px':'')+'">'+solLogo+'</div>';
@@ -580,9 +598,9 @@ async function refreshMarkets(){
     const rows=await cg("/coins/markets?vs_currency=usd&ids="+ids+"&order=market_cap_desc&sparkline=true&price_change_percentage=24h");
     if(Array.isArray(rows)&&rows.length){
       rows.forEach(r=>{ const t=TOKENS.find(x=>x.id===r.id); if(!t)return;
-        t.price=r.current_price; t.change=r.price_change_percentage_24h||0; t.volume=r.total_volume||t.volume;
+        t.price=r.current_price; t.change=r.price_change_percentage_24h!=null?r.price_change_percentage_24h:t.change; t.volume=r.total_volume||t.volume;
         t.image=r.image||t.image; t.spark=(r.sparkline_in_7d&&r.sparkline_in_7d.price)||null; });
-      const firstLive=!liveData; liveData=true;
+      const firstLive=!liveData; liveData=true; savePriceCache();
       if(firstLive&&user&&$("main")&&!$("modalRoot").innerHTML&&["home","markets","wallet","bots"].includes(currentPage)) goPage(currentPage);
     }
   }catch(e){ /* prices stay as — until CoinGecko answers */ }
@@ -970,7 +988,7 @@ function goPage(page){
   document.querySelectorAll("[data-nav]").forEach(b=>b.classList.toggle("on",b.dataset.nav===page));
   const main=$("main"); if(!main) return;
   const views={home:viewHome,chat:viewChat,bots:viewBots,wallet:viewWallet,markets:viewMarkets,settings:viewSettings};
-  main.innerHTML='<section class="page on">'+(views[page]?views[page]():"")+'</section>';
+  main.innerHTML='<section class="page on'+(page==="chat"?" noanim":"")+'">'+(views[page]?views[page]():"")+'</section>';
   if(page==="chat") initChat();
   if(page==="home") drawHomeChart(homeRange);
   if(page==="markets") drawMarketsHero();
@@ -1009,7 +1027,7 @@ function viewHome(){
                ["Charts",I.chart,"goPage('markets')"],
                ["Alerts",I.bell,"openNotifications()"],
                ["More",I.grid,"openMore()"]];
-  const headline=!liveData
+  const headline=(sol.price==null||sol.change==null||btc.price==null||btc.change==null)
     ? "Loading live market data from CoinGecko…"
     : "SOL is "+(sol.change>=0?"up ":"down ")+Math.abs(sol.change).toFixed(1)+"% in 24h at "+fmtPrice(sol.price)
       +", BTC is "+(btc.change>=0?"up ":"down ")+Math.abs(btc.change).toFixed(1)+"% at "+fmtPrice(btc.price)+".";
@@ -1084,7 +1102,7 @@ function viewChat(){
     +'<button class="sendpill" onclick="sendChat()">Send</button></div>';
 }
 function chatWelcomeHtml(){
-  return '<div class="msgrow"><div class="miniavatar">'+tMarkSvg+'</div><div class="bubble">'
+  return '<div class="msgrow noanim"><div class="miniavatar">'+tMarkSvg+'</div><div class="bubble" style="animation:none;opacity:1">'
     +"Yo, I am <b>Tokay Agent</b> — your personal crypto agent. Ask me for prices, charts, news, research, or tell me a trade with your risk rules. I can also prepare an <b>OwoMint checkout</b> so anyone can pay you in any Solana token. Say <b>help</b> to see everything, or tap a chip above."
     +'</div></div>';
 }
@@ -1506,10 +1524,10 @@ function openSend(prefillAddr){
     +tokenSelect("sendToken","SOL","sendTokenChanged()")+'</div>'
     +'<label>Recipient address</label><input class="field" id="sendAddr" placeholder="Paste Solana wallet address" value="'+esc(prefillAddr||"")+'">'
     +'<label>Amount</label><div style="display:flex;gap:10px;align-items:center;background:#fff;border:1.5px solid #CFC7B2;border-radius:17px;padding:13px">'
-    +'<div style="flex:1"><input id="sendAmt" type="number" step="any" value="0.50" style="border:0;outline:none;font-size:26px;font-weight:900;width:150px" oninput="sendAmtChanged()">'
-    +'<div class="hint" id="sendUsd">≈ '+(sol.price?fmtUsd(0.5*sol.price):"—")+'</div></div>'
+    +'<div style="flex:1"><input id="sendAmt" type="number" step="any" min="0" placeholder="0.00" value="" style="border:0;outline:none;font-size:26px;font-weight:900;width:150px" oninput="sendAmtChanged()">'
+    +'<div class="hint" id="sendUsd">≈ —</div></div>'
     +'<button class="pill" onclick="sendMax()">MAX</button></div>'
-    +'<div style="margin-top:12px">'+kv("Network fee","0.000005 SOL")+kv("Recipient receives",'<span id="sendRecv">0.50 SOL</span>')+kv("Speed","Under 1 minute")+'</div>'
+    +'<div style="margin-top:12px">'+kv("Network fee","0.000005 SOL")+kv("Recipient receives",'<span id="sendRecv">0 SOL</span>')+kv("Speed","Under 1 minute")+'</div>'
     +'<button class="btn primary block" onclick="reviewSend()">Review send</button>');
 }
 function sendTokenChanged(){
@@ -1712,18 +1730,19 @@ async function drawMarketsHero(){
 function askToken(sym){ goPage("chat"); setTimeout(()=>sendChat("Why is "+sym+" moving?"),80); }
 
 /* ---------- Trade popup ---------- */
-let tradeState={symbol:"SOL",side:"long",lev:5};
+let tradeState={symbol:"SOL",side:"long",lev:1};
 function openTrade(symbol){
   const t=tokenBy(symbol||"SOL");
-  tradeState={symbol:t.symbol,side:"long",lev:Math.min(5,settings.maxLev)};
+  tradeState={symbol:t.symbol,side:"long",lev:1};
+  const defaultAmt=balance>0?Math.min(100,balance):"";
   const levOptions=[1,2,3,5].filter(v=>v<=settings.maxLev);
   if(!levOptions.includes(settings.maxLev)) levOptions.push(settings.maxLev);
   openModal('<div class="modalhead">'+tokenLogo(t,52)+'<div><h2>Trade '+t.symbol+'</h2><p>'+fmtPrice(t.price)+' <span class="'+pctClass(t.change)+'">'+pct(t.change)+'</span> · live CoinGecko price</p></div>'
     +'<button class="closebtn" onclick="closeModal()">×</button></div>'
     +'<div class="toggle2"><button class="long on" id="sideLong" onclick="setSide(\'long\')">Long</button><button class="short" id="sideShort" onclick="setSide(\'short\')">Short</button></div>'
     +'<label>Amount</label><div style="background:#fff;border:1.5px solid #CFC7B2;border-radius:17px;padding:14px">'
-    +'<input id="tradeAmt" type="number" value="100" style="border:0;outline:none;font-size:26px;font-weight:900;width:160px" oninput="tradePreview()">'
-    +'<div class="hint">Balance '+fmtUsd(balance)+' · risk '+settings.riskPct+'% rule applied</div></div>'
+    +'<input id="tradeAmt" type="number" step="any" min="0" placeholder="0" value="'+defaultAmt+'" style="border:0;outline:none;font-size:26px;font-weight:900;width:160px" oninput="tradePreview()">'
+    +'<div class="hint">'+(balance>0?("Balance "+fmtUsd(balance)+" · risk "+settings.riskPct+"% rule applied"):"Add funds first — your balance is $0.00")+'</div></div>'
     +'<label>Leverage</label><div class="pills" id="levPills">'
     +levOptions.map(v=>'<button class="pill'+(v===tradeState.lev?" on":"")+'" data-lev="'+v+'" onclick="setLev('+v+')">'+v+'x</button>').join("")
     +'<span class="pill" style="background:#FFF7DB;border-color:#F0D98C">Max '+settings.maxLev+'x in your settings</span></div>'
