@@ -116,7 +116,15 @@ Deno.serve(async (req: Request) => {
   } catch (_e) {
     return json(req, 400, { error: "Body must be JSON" });
   }
-  const walletAddress = String(body.wallet_address ?? "").trim();
+  // Accept every address alias the app has ever sent (wallet_address is
+  // canonical; older builds/deploys used wallet/address/user.wallet and
+  // mismatches surfaced as "Missing or invalid address").
+  const userObj = (body.user && typeof body.user === "object")
+    ? body.user as Record<string, unknown> : {};
+  const walletAddress = String(
+    body.wallet_address ?? body.wallet ?? body.address ??
+      userObj.wallet_address ?? userObj.wallet ?? userObj.address ?? "",
+  ).trim();
   const tokenSymbol = String(body.token ?? "").trim().toUpperCase();
   const side = String(body.side ?? "").trim().toLowerCase();
   const leverage = num(body.leverage) ?? 1;
@@ -126,7 +134,7 @@ Deno.serve(async (req: Request) => {
   const txSignature = String(body.tx_signature ?? "").trim();
 
   if (!SOLANA_ADDRESS_RE.test(walletAddress)) {
-    return json(req, 400, { error: "Invalid wallet address" });
+    return json(req, 400, { error: "Missing or invalid address" });
   }
   if (!TOKEN_RE.test(tokenSymbol)) {
     return json(req, 400, { error: "Invalid token symbol" });

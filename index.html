@@ -4317,21 +4317,91 @@ function tpslPanelHtml(){
 }
 async function publishTradeToBots(plan,entryPrice,signature){
   if(!sbConfigured()) throw new Error("Bots publishing is not configured.");
-  if(!wallet||(wallet.kind!=="email"&&wallet.kind!=="google"))
+  if(!wallet||!wallet.address)
+    throw new Error("No wallet address found. Sign in again, then retry publishing.");
+  if(wallet.kind!=="email"&&wallet.kind!=="google")
     throw new Error("Publishing needs email/Google sign-in.");
   await syncProfileToSupabase(true); /* ensure the profile row exists */
   const session=await verifyPrivySession();
   const token=session.token;
+  /* Send every address alias: older deployed publish-trade builds read
+     `wallet`/`address` and rejected `wallet_address`-only payloads with
+     "Missing or invalid address". All three are the same wallet. */
+  const addr=wallet.address;
   const r=await fetch(CONFIG.SUPABASE_URL+"/functions/v1/publish-trade",{
     method:"POST",
     headers:{apikey:CONFIG.SUPABASE_ANON_KEY,Authorization:"Bearer "+CONFIG.SUPABASE_ANON_KEY,
       "x-privy-token":token,"Content-Type":"application/json"},
-    body:JSON.stringify({wallet_address:wallet.address,token:plan.token,side:plan.side,
+    body:JSON.stringify({wallet_address:addr,wallet:addr,address:addr,
+      token:plan.token,side:plan.side,
       leverage:1,entry_price:entryPrice,tp_pct:plan.tpPct,sl_pct:plan.slPct,
       tx_signature:signature})});
   const data=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(data.error||("Publish failed ("+r.status+")"));
   return data;
+}
+/* Retry publishing an already-confirmed trade — no new trade is placed.
+   Payload is rebuilt from the activity entry's publishMeta (new trades)
+   or from the TP/SL watcher order saved for that transaction (trades
+   confirmed before publishMeta existed). */
+function publishMetaForSignature(sig){
+  const act=activity.find(a=>a.sig===sig);
+  if(act&&act.publishMeta) return act.publishMeta;
+  const order=loadTpSlOrders().find(o=>o.sourceSignature===sig);
+  if(order&&order.entry>0){
+    return {token:order.token,side:"long",entryPrice:order.entry,
+      tpPct:Math.round((order.tpPrice/order.entry-1)*10000)/100,
+      slPct:Math.round((1-order.slPrice/order.entry)*10000)/100,
+      status:"failed"};
+  }
+  if(act&&act.kind==="trade"){
+    const m=/^(Long|Short)\s+([A-Z0-9]{2,15})\s+spot/.exec(act.title||"");
+    const t=m&&tokenBy(m[2]);
+    if(m&&t&&t.price>0) return {token:m[2],side:m[1].toLowerCase(),
+      entryPrice:t.price,tpPct:8,slPct:3,status:"failed"};
+  }
+  return null;
+}
+function markPublishStatus(sig,status){
+  const act=activity.find(a=>a.sig===sig);
+  if(act){ act.publishMeta=Object.assign({},act.publishMeta||publishMetaForSignature(sig)||{},{status:status}); }
+  const orders=loadTpSlOrders(); let changed=false;
+  orders.forEach(o=>{ if(o.sourceSignature===sig){ o.published=status==="published"; changed=true; } });
+  if(changed) saveTpSlOrders(orders);
+  saveAll();
+}
+let publishRetrying={};
+async function retryPublishTrade(sig){
+  if(!sig||publishRetrying[sig]) return;
+  const meta=publishMetaForSignature(sig);
+  if(!meta){ toast("Tokay does not have the trade details needed to publish this transaction.",7000); return; }
+  publishRetrying[sig]=true;
+  toast("Publishing your confirmed trade to Bots…");
+  try{
+    await publishTradeToBots({token:meta.token,side:meta.side,tpPct:meta.tpPct,slPct:meta.slPct},
+      meta.entryPrice,sig);
+    markPublishStatus(sig,"published");
+    publishersLoaded=false; loadPublishers(true);
+    toast("Published on Bots under your name with onchain proof.",7000);
+    closeModal(); goPage("bots");
+  }catch(e){
+    markPublishStatus(sig,"failed");
+    toast("Publishing to Bots failed: "+friendlyTxError(e),9000);
+    if(currentPage==="wallet") softRerender();
+  }finally{ delete publishRetrying[sig]; }
+}
+function publishRetryButtonHtml(a){
+  if(!a||a.kind!=="trade"||!a.sig) return "";
+  if(/^TP\/SL/.test(a.title||"")) return "";
+  const meta=a.publishMeta||publishMetaForSignature(a.sig);
+  if(!meta||meta.status==="published") return "";
+  const order=loadTpSlOrders().find(o=>o.sourceSignature===a.sig);
+  if(order&&order.published) return "";
+  /* Only offer where the user asked to publish (publishMeta) or a TP/SL
+     order proves this was a managed trade whose publish failed. */
+  if(!a.publishMeta&&!order) return "";
+  return ' <button class="btn ghost" style="padding:4px 10px;font-size:12px" '
+    +'onclick="retryPublishTrade(\''+esc(a.sig)+'\')">Publish to Bots</button>';
 }
 /* Reopen a trade plan saved when a session expired mid-confirm, once
    the user is signed back in. Cleared before opening so it can never
@@ -4373,9 +4443,11 @@ async function executeTradeConfirm(){
     const entryPrice=plan.side==="long"
       ? (res.outAmount>0?exec.spendUsd/res.outAmount:plan.entry)
       : (inAmount>0?exec.spendUsd/inAmount:plan.entry);
-    recordConfirmedActivity({kind:"trade",
+    recordConfirmedActivity(Object.assign({kind:"trade",
       title:(plan.side==="long"?"Long ":"Short ")+plan.token+" spot · "+fmtUsd(exec.spendUsd),
-      amt:"+"+res.outLabel+" "+exec.to.symbol,cls:"green",sig:res.signature});
+      amt:"+"+res.outLabel+" "+exec.to.symbol,cls:"green",sig:res.signature},
+      publish?{publishMeta:{token:plan.token,side:plan.side,entryPrice:entryPrice,
+        tpPct:plan.tpPct,slPct:plan.slPct,status:"pending"}}:{}));
     refreshAfterTx();
     /* Automatic TP/SL first (price can move), then Bots publishing. */
     let tpSlText="", tpSlHtml="";
@@ -4405,11 +4477,15 @@ async function executeTradeConfirm(){
       setTxPending("executeTradeBtn","tradeStatus","Trade confirmed. Publishing to Bots…");
       try{
         await publishTradeToBots(plan,entryPrice,res.signature);
+        markPublishStatus(res.signature,"published");
         publishersLoaded=false; loadPublishers(true);
         extra+= '<div class="guardbox">Published on Bots under your name with onchain proof.</div>'
           +'<button class="btn block" onclick="closeModal();goPage(\'bots\')">View on Bots</button>';
       }catch(e){
-        extra+= '<div class="warnbox">Trade is confirmed onchain, but publishing to Bots failed: '+esc(friendlyTxError(e))+'</div>';
+        markPublishStatus(res.signature,"failed");
+        extra+= '<div class="warnbox">Trade is confirmed onchain, but publishing to Bots failed: '+esc(friendlyTxError(e))+'</div>'
+          +'<button class="btn block" onclick="retryPublishTrade(\''+esc(res.signature)+'\')">Retry publish to Bots</button>'
+          +'<div class="hint">Retry only publishes this confirmed trade — it does not place a new trade. You can also retry later from Wallet → Recent activity.</div>';
       }
     }
     showTxSuccess("Trade complete",
@@ -4653,7 +4729,7 @@ function viewWallet(){
   const assets=(knownAssets+unknownAssets+assetsTotal)||'<div class="hint" style="padding:14px 0;font-size:15px">No funds yet. Add funds to get started.</div>';
   const mergedActs=activity.concat(rpcActivity.filter(r=>!activity.some(a=>a.sig&&a.sig===r.sig))).slice(0,15);
   const acts=mergedActs.length?mergedActs.map(a=>'<div class="actrow"><div class="aic">'+(a.kind==="receive"?I.receive:a.kind==="swap"?I.swap:a.kind==="trade"?I.markets:I.send)+'</div>'
-    +'<div><b>'+esc(a.title)+'</b><span>'+esc(a.sub)+(a.sig?' · <a href="https://solscan.io/tx/'+esc(a.sig)+'" target="_blank" rel="noopener">View transaction ↗</a>':"")+'</span></div><div class="val"><b class="'+a.cls+'">'+esc(a.amt)+'</b></div></div>').join("")
+    +'<div><b>'+esc(a.title)+'</b><span>'+esc(a.sub)+(a.sig?' · <a href="https://solscan.io/tx/'+esc(a.sig)+'" target="_blank" rel="noopener">View transaction ↗</a>':"")+publishRetryButtonHtml(a)+'</span></div><div class="val"><b class="'+a.cls+'">'+esc(a.amt)+'</b></div></div>').join("")
     :'<div class="hint" style="padding:10px 0">No activity yet. Your sends, swaps and payments will show here.</div>';
   return '<div class="toprow"><div><h1>Wallet</h1><div class="topsub">Solana mainnet · '+esc(displayName())+'’s wallet</div></div>'
     +'<span class="verified" style="margin-left:auto;padding:10px 15px;font-size:13px">● Wallet connected</span></div>'
