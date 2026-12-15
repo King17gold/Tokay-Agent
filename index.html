@@ -469,7 +469,7 @@ function toast(msg,ms){ const t=$("toast"); if(!t) return; t.textContent=msg; t.
 function hideToast(){ const t=$("toast"); if(t){ clearTimeout(t._h); t.classList.remove("show"); } }
 const fmtUsd = n => { if(!isFinite(n)) return "—"; const a=Math.abs(n); return (n<0?"-$":"$")+a.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:a>=1?2:6}); };
 const fmtPrice = n => { if(n==null||!isFinite(n)) return "—"; if(n>=1) return "$"+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); if(n>=0.01) return "$"+Number(n).toFixed(4); return "$"+Number(n).toPrecision(4); };
-const cappedDailyCap = () => Math.max(0,Math.min(Number(settings.dailyCap)||0,Number(balance)||0));
+const cappedDailyCap = () => Math.max(0,Math.min(Number(settings.dailyCap)||0,totalBalance()||0));
 const fmtAmt2 = n => (isFinite(n)?Number(n):0).toFixed(2);
 const fmtBig = n => { if(n==null||!isFinite(n)) return "—"; const a=Math.abs(n),sg=n<0?"-$":"$"; if(a>=1e9) return sg+(a/1e9).toFixed(1)+"B"; if(a>=1e6) return sg+(a/1e6).toFixed(1)+"M"; if(a>=1e3) return sg+(a/1e3).toFixed(0)+"K"; return fmtUsd(n); };
 const pct = n => (n==null||!isFinite(n)) ? "—" : (n>=0?"▲ ":"▼ ")+Math.abs(Number(n)).toFixed(1)+"%";
@@ -564,7 +564,7 @@ let balance = 0;
 let holdings = (wallet&&store.get("holdingsWallet",null)===wallet.address)?(store.get("holdings",{})||{}):{};
 let unknownHoldings = [];
 let walletLoaded = false;
-let balanceRefreshing=false, balanceError=false, balanceUpdatedAt=0, activeRpc=null;
+let balanceRefreshing=false, balanceError=false, balanceUpdatedAt=0, activeRpc=null, balanceRefreshQueued=false;
 let activity = store.get("activity",[]);
 // One-time cleanup: earlier builds stored seeded funds/activity on the device.
 // Real balances now come from Solana mainnet, so clear that stored state.
@@ -635,7 +635,29 @@ function openMore(){
     +'<button class="optrow" onclick="closeModal();goPage(\'settings\')"><span class="oic">'+I.settings+'</span><span><b>Settings</b><span>Profile, risk rules, wallet and alerts.</span></span></button>'
     +'<button class="optrow" onclick="closeModal();goPage(\'chat\');setTimeout(()=>sendChat(\'help\'),80)"><span class="oic">'+I.chat+'</span><span><b>Help</b><span>Ask Tokay what it can do.</span></span></button>');
 }
-function totalBalance(){ return Object.entries(holdings).reduce((sum,[sym,amt])=>sum+(Number(amt)||0)*(tokenBy(sym).price||0),0); }
+/* Balance = total USD value of ALL priced assets held (SOL + USDC + ...),
+   never SOL alone. A token with no CoinGecko price yet is excluded and
+   counted by unpricedCount() so the UI can say so honestly. USDC uses its
+   $1 peg only until the live CoinGecko price lands (rate-limit safety). */
+function assetPrice(sym){ const t=tokenBy(sym);
+  if(t.price!=null&&isFinite(t.price)) return Number(t.price);
+  if(String(sym).toUpperCase()==="USDC") return 1;
+  return null; }
+function assetValue(sym,amt){ const px=assetPrice(sym); return px==null?null:(Number(amt)||0)*px; }
+function holdingRows(){ return Object.entries(holdings)
+  .filter(([,amt])=>Number(amt)>0)
+  .map(([sym,amt])=>({sym:sym,amt:Number(amt),token:tokenBy(sym),price:assetPrice(sym),value:assetValue(sym,amt)}))
+  .sort((a,b)=>(b.value||0)-(a.value||0)); }
+function unpricedCount(){ return holdingRows().filter(r=>r.value==null).length+(unknownHoldings||[]).length; }
+function totalBalance(){ return holdingRows().reduce((sum,r)=>sum+(r.value||0),0); }
+function fmtHoldingAmt(sym,amt){ const n=Number(amt)||0;
+  const dp=n>=1000?2:(n>=0.01?4:6);
+  return n.toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:dp}); }
+function holdingsBreakdown(){ const rows=holdingRows(); if(!rows.length) return "";
+  const shown=rows.slice(0,3).map(r=>fmtHoldingAmt(r.sym,r.amt)+" "+r.sym).join(" + ");
+  const more=rows.length>3?" + "+(rows.length-3)+" more":"";
+  const un=unpricedCount();
+  return shown+more+(un?" · "+un+" unpriced token"+(un>1?"s":"")+" not counted":""); }
 function saveAll(){ balance=totalBalance(); store.set("settings",settings); store.set("user",user); store.set("wallet",wallet);
   store.set("balance",balance); store.set("holdings",holdings); store.set("activity",activity); store.set("copied",copied); }
 const B58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -680,23 +702,25 @@ async function rpc(method,params){
 }
 function solAmount(){ return Number(holdings.SOL)||0; }
 function balanceNoteText(home){
+  const breakdown=holdingsBreakdown();
   if(home){ /* Home stays calm: refresh happens silently in background */
-    if(solAmount()>0||!walletLoaded) return "Solana mainnet";
+    if(breakdown) return breakdown+" · Solana mainnet";
+    if(!walletLoaded) return "Solana mainnet";
     return "No funds yet. Add funds to get started.";
   }
+  if(balanceError) return "Couldn't refresh — tap to retry"+(breakdown?" · "+breakdown:"");
+  if(breakdown) return breakdown+" · Solana mainnet"+(balanceRefreshing?" · refreshing…":"");
   if(balanceRefreshing) return "Refreshing balance…";
-  if(balanceError) return "Couldn't refresh — tap to retry";
-  if(solAmount()>0) return "Solana mainnet";
   return walletLoaded?"No funds yet. Add funds to get started.":"Loading balance…";
 }
 async function manualRefreshBalance(ev){
   if(ev) ev.stopPropagation();
   await refreshWalletBalances(true);
-  toast(balanceError?"Couldn't refresh balance. Check your connection and tap retry.":"Balance updated: "+fmtUsd(balance)+(solAmount()>0?" ("+solAmount().toFixed(4)+" SOL)":""));
+  toast(balanceError?"Couldn't refresh balance. Check your connection and tap retry.":"Balance updated: "+fmtUsd(balance)+(holdingsBreakdown()?" ("+holdingsBreakdown()+")":""));
 }
 async function refreshWalletBalances(force){
   if(!wallet||!wallet.address) return;
-  if(balanceRefreshing&&!force) return;
+  if(balanceRefreshing){ if(force) balanceRefreshQueued=true; return; }
   balanceRefreshing=true; renderDynamic();
   try{
     const mintMap={}; TOKENS.forEach(t=>{ if(t.mint) mintMap[t.mint]=t; });
@@ -725,9 +749,23 @@ async function refreshWalletBalances(force){
     if(prevKnown) notifyBalanceIncrease(prevKnown,next);
     checkIncomingTransactions();
     balance=totalBalance(); store.set("holdings",holdings); store.set("holdingsWallet",wallet.address); store.set("balance",balance); renderDynamic();
-    if(changed&&user&&currentPage==="wallet"&&!$("modalRoot").innerHTML) softRerender();
+    /* Modal lives outside <main>, so re-rendering Wallet behind the
+       Send/Swap success sheet is safe and keeps asset rows current. */
+    if(changed&&user&&currentPage==="wallet") softRerender();
   }catch(e){ balanceError=true; /* keep last known balance, but say so honestly */ }
   balanceRefreshing=false; renderDynamic();
+  if(balanceRefreshQueued){ balanceRefreshQueued=false; refreshWalletBalances(true); }
+}
+/* After a confirmed send/swap: refresh holdings AND prices (the token just
+   received may have no price loaded yet), then retry twice — RPC token
+   accounts can lag a few seconds behind confirmation. */
+function refreshAfterTx(){
+  const addr=wallet&&wallet.address;
+  refreshMarkets();
+  refreshWalletBalances(true);
+  [3500,9000].forEach(ms=>setTimeout(()=>{
+    if(wallet&&wallet.address===addr){ refreshWalletBalances(true); refreshMarkets(); }
+  },ms));
 }
 
 /* ---------- Receive notifications + onchain activity (Solana RPC) ----------
@@ -2361,6 +2399,11 @@ function renderDynamic(){
   document.querySelectorAll("[data-price-only]").forEach(el=>{ const t=tokenBy(el.dataset.priceOnly);
     el.textContent=t.price==null?"—":fmtPrice(t.price); });
   balance=totalBalance(); document.querySelectorAll("[data-balance]").forEach(el=>{ const v=balanceHidden?"••••••":fmtUsd(balance); if(el.textContent!==v) el.textContent=v; });
+  document.querySelectorAll("[data-asset-value]").forEach(el=>{ const v=assetValue(el.dataset.assetValue,holdings[el.dataset.assetValue]);
+    const txt=v==null?"—":fmtUsd(v); if(el.textContent!==txt) el.textContent=txt; });
+  document.querySelectorAll("[data-asset-price]").forEach(el=>{ const px=assetPrice(el.dataset.assetPrice);
+    const txt=px==null?"no price yet":fmtPrice(px); if(el.textContent!==txt) el.textContent=txt; });
+  document.querySelectorAll("[data-assets-total]").forEach(el=>{ const v=fmtUsd(balance); if(el.textContent!==v) el.textContent=v; });
   document.querySelectorAll("[data-balance-note]").forEach(el=>{ const v=balanceNoteText(el.dataset.balanceNote==="home"); if(el.textContent!==v) el.textContent=v; });
   document.querySelectorAll(".balrefresh").forEach(el=>{ el.classList.toggle("spinning",balanceRefreshing); });
   document.querySelectorAll("[data-live]").forEach(el=>{ el.textContent=liveData?"● Live CoinGecko data":"● Prices may be delayed"; });
@@ -2427,7 +2470,7 @@ function viewHome(){
     +'<button class="iconbtn" onclick="goPage(\'settings\')" aria-label="Settings">'+I.settings+'</button></div></div>'
     +'<button class="askpill" onclick="goPage(\'chat\')"><span class="ic">'+I.search+'</span><span>Ask anything… chart, trade, send</span><span class="ailabel">AI</span></button>'
     +'<div class="balancecard rise tappable" onclick="goPage(\'wallet\')" role="button" aria-label="Open wallet"><div><small>Available wallet</small>'
-    +'<div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(balance))+'</div>'
+    +'<div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(totalBalance()))+'</div>'
     +'<p class="balnote plain" data-balance-note="home">'+balanceNoteText(true)+'</p>'
     +'<div class="balancetools"><button data-hide-toggle onclick="toggleBalanceHidden(event)" aria-label="'+(balanceHidden?"Show balance":"Hide balance")+'">'
     +(balanceHidden?I.eye:I.eyeoff)+(balanceHidden?"Show":"Hide")+'</button>'
@@ -2723,7 +2766,7 @@ async function geminiReply(text,attachment){
     context:{
       name:displayName(),
       settings:{maxLev:settings.maxLev,riskPct:settings.riskPct,dailyCap:settings.dailyCap,currency:settings.currency},
-      wallet:{address:wallet.address,balance_usd:balance,holdings:holdings}
+      wallet:{address:wallet.address,balance_usd:totalBalance(),holdings:holdings}
     }
   };
   if(attachment&&attachment.dataUrl){
@@ -2856,9 +2899,10 @@ async function agentReply(raw){
     return;
   }
   if(/(my wallet|balance|portfolio|holdings)/.test(low)){
-    await refreshWalletBalances();
-    const rows=Object.entries(holdings).map(([sym,amt])=>{ const t=tokenBy(sym);
-      return "• <b>"+sym+"</b> "+Number(amt).toLocaleString(undefined,{maximumFractionDigits:4})+" ≈ "+fmtUsd(amt*t.price); }).join("<br>");
+    await refreshMarkets(); await refreshWalletBalances(true);
+    const rows=holdingRows().map(r=>
+      "• <b>"+r.sym+"</b> "+fmtHoldingAmt(r.sym,r.amt)+(r.value==null?" (no CoinGecko price yet, not counted)":" ≈ "+fmtUsd(r.value))).join("<br>")
+      +(unknownHoldings.length?"<br>• "+unknownHoldings.length+" unpriced token(s) not counted in the total":"");
     addAgent(balance>0
       ? "Your wallet <b>"+esc(shortAddr(wallet.address))+"</b> holds <b>"+fmtUsd(balance)+"</b>:<br>"+rows+"<br>Risk guard: max "+settings.maxLev+"x, risk "+settings.riskPct+"% per trade, daily loss cap "+fmtUsd(cappedDailyCap())+" (capped at your balance)."
       : "Your wallet <b>"+esc(shortAddr(wallet.address))+"</b> is empty — <b>$0.00</b>. No funds yet. Add funds to get started, then I can size trades from your real balance.");
@@ -3222,20 +3266,25 @@ function kv(k,v){ return '<div class="kv"><span>'+k+'</span><b>'+v+'</b></div>';
 <script>
 /* ---------- Wallet ---------- */
 function viewWallet(){
-  const knownAssets=Object.entries(holdings).map(([sym,amt])=>{ const t=tokenBy(sym);
-    return '<div class="assetrow">'+tokenLogo(t)+'<div><b>'+t.name+'</b><span>'+Number(amt).toLocaleString(undefined,{maximumFractionDigits:4})+' '+sym+' · '+fmtPrice(t.price)+'</span></div>'
-      +'<div class="val"><b>'+(t.price==null?"—":fmtUsd(amt*t.price))+'</b><br><span class="'+pctClass(t.change)+'">'+pct(t.change)+'</span></div></div>'; }).join("");
+  const knownAssets=holdingRows().map(r=>{ const t=r.token;
+    return '<div class="assetrow">'+tokenLogo(t)+'<div><b>'+t.name+'</b><span>'+fmtHoldingAmt(r.sym,r.amt)+' '+r.sym+' · <span data-asset-price="'+r.sym+'">'+(r.price==null?"no price yet":fmtPrice(r.price))+'</span></span></div>'
+      +'<div class="val"><b data-asset-value="'+r.sym+'">'+(r.value==null?"—":fmtUsd(r.value))+'</b><br><span class="'+pctClass(t.change)+'">'+pct(t.change)+'</span></div></div>'; }).join("");
+  const unpriced=unpricedCount();
+  const assetsTotal=knownAssets
+    ? '<div class="kv" style="margin-top:10px"><span>Total · all priced assets</span><b data-assets-total>'+fmtUsd(totalBalance())+'</b></div>'
+      +(unpriced?'<div class="hint" style="margin-top:6px">'+unpriced+' unpriced token'+(unpriced>1?"s are":" is")+' not counted in the total until CoinGecko prices '+(unpriced>1?"them":"it")+'.</div>':"")
+    : "";
   const unknownAssets=unknownHoldings.map(u=>
     '<div class="assetrow"><div class="tlogo" style="background:#5A6B60">?</div><div><b>'+esc(shortAddr(u.mint))+'</b><span>'+Number(u.amount).toLocaleString(undefined,{maximumFractionDigits:4})+' tokens · '+esc(u.mint)+'</span></div>'
     +'<div class="val"><b>—</b></div></div>').join("");
-  const assets=(knownAssets+unknownAssets)||'<div class="hint" style="padding:14px 0;font-size:15px">No funds yet. Add funds to get started.</div>';
+  const assets=(knownAssets+unknownAssets+assetsTotal)||'<div class="hint" style="padding:14px 0;font-size:15px">No funds yet. Add funds to get started.</div>';
   const mergedActs=activity.concat(rpcActivity.filter(r=>!activity.some(a=>a.sig&&a.sig===r.sig))).slice(0,15);
   const acts=mergedActs.length?mergedActs.map(a=>'<div class="actrow"><div class="aic">'+(a.kind==="receive"?I.receive:a.kind==="swap"?I.swap:a.kind==="trade"?I.markets:I.send)+'</div>'
     +'<div><b>'+esc(a.title)+'</b><span>'+esc(a.sub)+(a.sig?' · <a href="https://solscan.io/tx/'+esc(a.sig)+'" target="_blank" rel="noopener">View transaction ↗</a>':"")+'</span></div><div class="val"><b class="'+a.cls+'">'+esc(a.amt)+'</b></div></div>').join("")
     :'<div class="hint" style="padding:10px 0">No activity yet. Your sends, swaps and payments will show here.</div>';
   return '<div class="toprow"><div><h1>Wallet</h1><div class="topsub">Solana mainnet · '+esc(displayName())+'’s wallet</div></div>'
     +'<span class="verified" style="margin-left:auto;padding:10px 15px;font-size:13px">● Wallet connected</span></div>'
-    +'<div class="balancecard" style="margin-top:16px"><div><small>Available balance</small><div class="amt" data-balance>'+fmtUsd(balance)+'</div>'
+    +'<div class="balancecard" style="margin-top:16px"><div><small>Available balance</small><div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(totalBalance()))+'</div>'
     +'<p class="balnote" data-balance-note="wallet" onclick="manualRefreshBalance(event)">'+balanceNoteText()+'</p>'
     +'<div class="balancetools"><button class="balrefresh" onclick="manualRefreshBalance(event)" aria-label="Refresh balance"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>Refresh balance</button></div></div>'
     +'<button class="addfunds" onclick="openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button></div>'
@@ -3652,11 +3701,11 @@ async function reviewSend(){
     recordConfirmedActivity({kind:"send",
       title:"Sent "+amtLabel+" "+t.symbol+" to "+recipient.label,
       amt:"-"+amtLabel+" "+t.symbol,cls:"red",sig:signature});
-    refreshWalletBalances();
+    refreshAfterTx();
     showTxSuccess("Send complete","Sent "+amtLabel+" "+t.symbol+" to "+recipient.label+" ("+shortAddr(recipient.address)+").",signature);
   }catch(e){
     if(e&&e.signature&&(e.unconfirmed||e.expired)){
-      toast(e.message,9000);
+      toast(e.message,9000); refreshAfterTx();
       showTxSuccess("Send submitted","Your send was broadcast but confirmation is taking longer than usual. Check the transaction before sending again.",e.signature,true);
     }else toast(friendlyTxError(e),7000);
   }finally{
@@ -3823,12 +3872,12 @@ async function reviewSwap(){
     recordConfirmedActivity({kind:"swap",
       title:"Swapped "+formatUnits(atomicIn,from.decimals)+" "+from.symbol+" → "+to.symbol,
       amt:"+"+outLabel+" "+to.symbol,cls:"green",sig:signature});
-    refreshWalletBalances();
+    refreshAfterTx();
     showTxSuccess("Swap complete","Swapped "+formatUnits(atomicIn,from.decimals)+" "+from.symbol
       +" for about "+outLabel+" "+to.symbol+" via Jupiter.",signature);
   }catch(e){
     if(e&&e.signature&&(e.unconfirmed||e.expired)){
-      toast(e.message,9000);
+      toast(e.message,9000); refreshAfterTx();
       showTxSuccess("Swap submitted","Your swap was broadcast but confirmation is taking longer than usual. Check the transaction before swapping again.",e.signature,true);
     }else toast(friendlyTxError(e),7000);
   }finally{
