@@ -280,6 +280,14 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .modal{width:min(520px,100%);background:var(--panel2);border-radius:28px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:up .35s both;max-height:92vh;overflow-y:auto}
 .modalhead{display:flex;gap:12px;align-items:center}.modalhead h2{margin:0;font-size:22px}.modalhead p{margin:3px 0 0;color:#5A6B60;font-weight:700;font-size:13px}
 .closebtn{margin-left:auto;width:40px;height:40px;border-radius:50%;background:var(--circle);display:grid;place-items:center;font-weight:900;border:0;flex:0 0 auto}
+.confirmoverlay{z-index:120;background:rgba(11,36,25,.62)}
+.confirmdetails{margin-top:15px;background:#F3EFE3;border:1.5px solid var(--line);border-radius:20px;padding:6px 16px}
+.confirmdetails .kv:first-child{border-top:0}
+.confirmdetails .kv b{word-break:break-all}
+.confirmdetails .kv b.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.55}
+.confirmnote{margin:13px 2px 0;color:#5A6B60;font-size:13px;font-weight:750;line-height:1.55}
+.confirmbtns{margin-top:17px}
+@media(max-width:640px){.confirmoverlay{padding:0;place-items:end stretch}.confirmoverlay .modal{width:100%;border-radius:28px 28px 0 0;max-height:94vh;padding:20px 18px 28px}}
 
 .addsteps{display:flex;gap:6px;margin:14px 0 4px}.addsteps i{height:5px;flex:1;border-radius:99px;background:#DDEBE2}.addsteps i.on{background:var(--green)}
 .amtbox{background:#F3EFE3;border:1.5px solid var(--line);border-radius:20px;padding:16px;margin-top:14px;text-align:center}
@@ -1749,7 +1757,35 @@ function renderDynamic(){
 }
 /* ---------- Modal ---------- */
 function openModal(html){ $("modalRoot").innerHTML='<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="modal">'+html+'</div></div>'; }
-function closeModal(){ stopScan(); $("modalRoot").innerHTML=""; }
+function closeModal(){ resolveConfirmTx(false); stopScan(); $("modalRoot").innerHTML=""; }
+/* In-app confirm dialog (replaces native confirm): promise-based, stacks
+   over the open Send/Swap sheet so Cancel returns to the form as-is. */
+let confirmResolver=null;
+function resolveConfirmTx(ok){
+  const r=confirmResolver; confirmResolver=null;
+  const el=$("confirmOverlay"); if(el) el.remove();
+  document.removeEventListener("keydown",confirmTxKeys);
+  if(r) r(!!ok);
+}
+function confirmTxKeys(e){ if(e.key==="Escape") resolveConfirmTx(false); }
+function confirmTx(opts){
+  resolveConfirmTx(false); /* settle any dialog already open */
+  const rows=(opts.rows||[]).map(r=>'<div class="kv"><span>'+esc(r[0])+'</span><b'+(r[2]?' class="mono"':"")+'>'+esc(r[1])+'</b></div>').join("");
+  const wrap=document.createElement("div");
+  wrap.className="overlay confirmoverlay"; wrap.id="confirmOverlay";
+  wrap.innerHTML='<div class="modal" role="dialog" aria-modal="true" aria-label="'+esc(opts.title)+'">'
+    +'<div class="modalhead"><div><h2>'+esc(opts.title)+'</h2>'+(opts.sub?'<p>'+esc(opts.sub)+'</p>':"")+'</div>'
+    +'<button class="closebtn" onclick="resolveConfirmTx(false)" aria-label="Cancel">×</button></div>'
+    +'<div class="confirmdetails">'+rows+'</div>'
+    +(opts.note?'<p class="confirmnote">'+esc(opts.note)+'</p>':"")
+    +'<div class="btnrow confirmbtns"><button class="btn ghost" onclick="resolveConfirmTx(false)">Cancel</button>'
+    +'<button class="btn" id="confirmTxBtn" onclick="resolveConfirmTx(true)">'+esc(opts.confirmLabel||"Confirm")+'</button></div></div>';
+  wrap.addEventListener("click",e=>{ if(e.target===wrap) resolveConfirmTx(false); });
+  $("modalRoot").appendChild(wrap);
+  document.addEventListener("keydown",confirmTxKeys);
+  const btn=$("confirmTxBtn"); if(btn) btn.focus();
+  return new Promise(resolve=>{ confirmResolver=resolve; });
+}
 function modalHead(title,sub){ return '<div class="modalhead"><div><h2>'+title+'</h2>'+(sub?'<p>'+sub+'</p>':"")+'</div><button class="closebtn" onclick="closeModal()">×</button></div>'; }
 function drawQR(elId,text,size){
   const el=$(elId); if(!el) return; el.innerHTML="";
@@ -2540,7 +2576,7 @@ async function reviewSend(){
         throw new Error("You need SOL for the network fee"+(rentLamports?" and account rent":"")+". You have "+formatUnits(solLamports,9)+" SOL — add a little SOL first.");
       tx.add(transferCheckedInstruction(web3,sourceAccount,mint,destAta,from,atomic,mintDecimals,tokenProgramId));
     }
-    const latest=await conn.getLatestBlockhash("confirmed");
+    let latest=await conn.getLatestBlockhash("confirmed");
     tx.feePayer=from;
     tx.recentBlockhash=latest.blockhash;
     const amtLabel=formatUnits(atomic,t.symbol==="SOL"?9:effectiveDecimals);
@@ -2553,7 +2589,17 @@ async function reviewSend(){
       throw new Error("Not enough SOL for the amount plus the network fee ("+formatUnits(feeLamports,9)+" SOL). Your balance is "+formatUnits(solLamports,9)+" SOL.");
     if(t.symbol!=="SOL"&&solLamports<feeLamports+rentLamports)
       throw new Error("You need "+formatUnits(feeLamports+rentLamports,9)+" SOL for the network fee"+(rentLamports?" and account rent":"")+". You have "+formatUnits(solLamports,9)+" SOL — add a little SOL first.");
-    if(settings.confirmSend&&!confirm("Send "+amtLabel+" "+t.symbol+" to "+recipient.label+"\nWallet: "+recipient.address+"\nNetwork fee: "+formatUnits(feeLamports,9)+" SOL."+rentNote)) return;
+    if(settings.confirmSend){
+      setTxPending("sendBtn","sendStatus","Waiting for your confirmation…");
+      const okSend=await confirmTx({title:"Confirm send",sub:"Check the details before you sign.",confirmLabel:"Confirm send",
+        rows:[["Amount",amtLabel+" "+t.symbol],["To",recipient.label],["Wallet",recipient.address,true],
+          ["Network fee",formatUnits(feeLamports,9)+" SOL"]]
+          .concat(rentLamports?[["Account rent",formatUnits(rentLamports,9)+" SOL"]]:[]),
+        note:rentNote?rentNote.trim():"This cannot be undone once it is confirmed on Solana."});
+      if(!okSend) return;
+      /* Fresh blockhash so time spent reading the sheet cannot expire the tx. */
+      try{ latest=await conn.getLatestBlockhash("confirmed"); tx.recentBlockhash=latest.blockhash; }catch(e){}
+    }
     const signature=await executeBuiltTransaction(web3,conn,tx,false,latest.lastValidBlockHeight,
       text=>setTxPending("sendBtn","sendStatus",text));
     recordConfirmedActivity({kind:"send",
@@ -2705,8 +2751,16 @@ async function reviewSwap(){
     const quote=await jupiterQuote(from,to,atomicIn);
     const outLabel=formatUnits(BigInt(quote.outAmount),to.decimals);
     const minLabel=formatUnits(BigInt(quote.otherAmountThreshold||quote.outAmount),to.decimals);
-    if(settings.confirmSend&&!confirm("Swap "+formatUnits(atomicIn,from.decimals)+" "+from.symbol
-      +" for about "+outLabel+" "+to.symbol+"?\nMinimum received: "+minLabel+" "+to.symbol+" (0.5% slippage). Network fee paid in SOL.")) return;
+    if(settings.confirmSend){
+      setTxPending("swapBtn","swapStatus","Waiting for your confirmation…");
+      const okSwap=await confirmTx({title:"Confirm swap",sub:"Check the details before you sign.",confirmLabel:"Confirm swap",
+        rows:[["You swap",formatUnits(atomicIn,from.decimals)+" "+from.symbol],
+          ["You receive (about)",outLabel+" "+to.symbol],
+          ["Minimum received",minLabel+" "+to.symbol],
+          ["Slippage","0.5%"],["Route","Jupiter best route"],["Network fee","Paid in SOL"]],
+        note:"Prices can move before the swap lands. You will never receive less than the minimum above, or the swap fails."});
+      if(!okSwap) return;
+    }
     setTxPending("swapBtn","swapStatus","Building your swap transaction…");
     const built=await jupiterFetch("/swap",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({quoteResponse:quote,userPublicKey:wallet.address,
