@@ -2048,9 +2048,21 @@ function newChat(){
   chatHistory=[]; store.set("chatHistory",[]);
   if(window._plans) window._plans={};
   pageScroll.chat=0;
+  /* Clear the live DOM first: goPage() snapshots the existing #chatlog
+     into chatHtml before re-rendering, which would otherwise restore
+     the old messages over the reset above. */
+  const oldLog=$("chatlog"); if(oldLog) oldLog.innerHTML="";
+  const oldPreview=$("attachPreview"); if(oldPreview){ oldPreview.className="attachpreview"; oldPreview.innerHTML=""; }
   goPage("chat",true);
+  /* Belt and braces: force the fresh log to welcome-only and keep
+     chatHtml in sync with it, whatever goPage restored. */
+  const log=$("chatlog");
+  if(log){ log.innerHTML=chatWelcomeHtml(); chatHtml=log.innerHTML; }
+  document.querySelectorAll(".chips .chip").forEach(c=>c.classList.remove("on"));
+  renderAttachPreview(); updateSendState();
+  window.scrollTo({top:0,behavior:"instant"});
   toast("New chat started.");
-  const input=$("chatInput"); if(input) input.focus();
+  const input=$("chatInput"); if(input){ input.value=""; updateSendState(); input.focus({preventScroll:true}); }
 }
 function askChip(el){
   document.querySelectorAll(".chips .chip").forEach(c=>c.classList.remove("on"));
