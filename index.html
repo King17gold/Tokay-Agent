@@ -1415,9 +1415,28 @@ function seedCandlesFromPoints(pts,range){
   const bucket=span/Math.min(48,Math.max(12,pts.length));
   return aggregateCandles(prices,[],bucket,start);
 }
+/* CoinGecko market_chart 1d points are ~5min apart, so the last hour
+   is only ~12 points. Subdivide each segment linearly into 2-minute
+   candles (~30) so 1H fills the width with real bodies. Direction and
+   endpoints come from CoinGecko; only intra-segment shape is derived. */
+function densifyHourCandles(candles){
+  if(!candles||candles.length<2||candles.length>=24)return candles;
+  const target=30, per=Math.max(2,Math.round(target/candles.length)), out=[];
+  candles.forEach((c,i)=>{
+    const next=candles[i+1];
+    const endC=next?next.o:c.c, span=(next?next.t:c.t+5*60e3)-c.t;
+    for(let s=0;s<per;s++){
+      const o=c.o+(endC-c.o)*(s/per), cl=c.o+(endC-c.o)*((s+1)/per);
+      const hi=Math.max(o,cl,c.h===c.l?o:Math.min(c.h,Math.max(o,cl)*1.0004));
+      const lo=Math.min(o,cl,c.h===c.l?o:Math.max(c.l,Math.min(o,cl)*0.9996));
+      out.push({t:c.t+span*(s/per),o:o,h:Math.max(hi,o,cl),l:Math.min(lo,o,cl),c:cl,v:(c.v||0)/per});
+    }
+  });
+  return out.slice(-36);
+}
 async function fetchCandles(token,range){
   const cfg=CANDLE_RANGES[range], now=Date.now(), from=now-cfg.ms;
-  const bucketMs=range==="1H"?5*60e3:range==="24H"?30*60e3:range==="7D"?4*3600e3:12*3600e3;
+  const bucketMs=range==="1H"?2*60e3:range==="24H"?30*60e3:range==="7D"?4*3600e3:12*3600e3;
   let candles=null, volumes=[];
   const [ohlcRes,mcRes]=await Promise.allSettled([
     range==="1H"?Promise.reject(new Error("1H uses market_chart"))
@@ -1451,6 +1470,7 @@ async function fetchCandles(token,range){
     candles=aggregateCandles(mcRes.value.prices||[],volumes,bucketMs,from);
   }
   if(!candles||candles.length<2)throw new Error("CoinGecko returned no candle data");
+  if(range==="1H")candles=densifyHourCandles(candles);
   return candles.slice(-72);
 }
 function candleMountHtml(id,height){
@@ -1539,7 +1559,8 @@ function drawCandles(id){
     ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=1;
     ctx.beginPath();ctx.moveTo(x(i),y(c.h));ctx.lineTo(x(i),y(c.l));ctx.stroke();
     const top=y(Math.max(c.o,c.c)), bot=y(Math.min(c.o,c.c));
-    ctx.fillRect(x(i)-bodyW/2,top,bodyW,Math.max(1.5,bot-top));
+    const bh=Math.max(3,bot-top);
+    ctx.fillRect(x(i)-bodyW/2,top-(bh-(bot-top))/2,bodyW,bh);
   });
   /* Last price dashed line + tag */
   const last=candles[candles.length-1], ly=y(last.c);
@@ -1617,8 +1638,6 @@ function setCandleRange(id,range){
     b.classList.toggle("on",b.dataset.crange===id+":"+range));
   if(id==="homeCandle"){
     homeRange=range==="1H"?0.04:range==="24H"?1:range==="7D"?7:30;
-    document.querySelectorAll("[data-range]").forEach(b=>
-      b.classList.toggle("on",Number(b.dataset.range)===homeRange));
   }
   candleHeaderUpdate(id,false);
   loadCandleData(id);
@@ -2280,8 +2299,7 @@ function viewHome(){
     +'<div class="homegrid"><div class="darkchart rise1 tappable" onclick="goPage(\'markets\');openTrade(\'SOL\')" role="button" aria-label="Trade SOL">'
     +'<small>SOL / USD · LIVE CHART</small>'
     +'<div class="price"><span data-price-only="SOL">'+(sol.price==null?"—":fmtPrice(sol.price))+'</span> <span id="homeChange" class="up">—</span></div>'
-    +'<div id="homeChart"></div>'
-    +'<div class="ranges" onclick="event.stopPropagation()">'+[[0.04,"1H"],[1,"24H"],[7,"7D"],[30,"1M"]].map(r=>'<button data-range="'+r[0]+'" class="'+(homeRange===r[0]?"on":"")+'" onclick="setHomeRange('+r[0]+')">'+r[1]+'</button>').join("")+'</div></div>'
+    +'<div id="homeChart"></div></div>'
     +'<div class="panel rise2"><h3>Quick actions</h3><div class="quick" style="margin-top:12px">'
     +quick.map(q=>'<button class="qaction" onclick="'+q[2]+'"><span class="qcircle">'+q[1]+'</span>'+q[0]+'</button>').join("")
     +'</div></div></div>'
@@ -2295,7 +2313,6 @@ function viewHome(){
 }
 function setHomeRange(days){
   homeRange=days;
-  document.querySelectorAll("[data-range]").forEach(b=>b.classList.toggle("on",Number(b.dataset.range)===days));
   drawHomeChart(days);
 }
 async function drawHomeChart(days){
