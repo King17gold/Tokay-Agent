@@ -465,8 +465,8 @@ function base58Decode(str){
 // It is never written to localStorage, never sent anywhere, and is cleared on logout.
 let importedSecretKey = null;
 function ensureWallet(kind){ if(!wallet){ wallet={address:randomAddress(),kind:kind||"email"}; } saveAll(); return wallet; }
-function displayName(){ return (user&&user.name)||"Favour"; }
-function username(){ return (user&&user.username)||"favour"; }
+function displayName(){ return (user&&user.name)||"Tokay User"; }
+function username(){ return (user&&user.username)||"tokayuser"; }
 
 /* ---------- Real onchain balances (Solana mainnet) ---------- */
 async function rpc(method,params){
@@ -624,7 +624,7 @@ function finishSignIn(profile,kind){
   const p=Object.assign({},profile||{});
   if(p.walletAddress) wallet={address:p.walletAddress,kind:kind||"email"};
   delete p.walletAddress;
-  user = Object.assign({name:"Favour",username:"favour",email:""},p);
+  user = Object.assign({name:"Tokay User",username:"tokayuser",email:""},p);
   ensureWallet(kind||"email");
   if(wallet && kind) wallet.kind=kind;
   currentPage="home"; saveAll(); renderApp(); refreshWalletBalances();
@@ -710,8 +710,8 @@ async function finishPrivySignIn(client,session,profile,kind){
   const emailAcct=privyLinked(privyUser,"email");
   const googleAcct=privyLinked(privyUser,"google_oauth");
   const email=(emailAcct&&emailAcct.address)||(googleAcct&&googleAcct.email)||(profile&&profile.email)||"";
-  const name=(profile&&profile.name)||(googleAcct&&googleAcct.name)||(email?email.split("@")[0].replace(/[._-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase()):"Favour");
-  const username=(profile&&profile.username)||(email?email.split("@")[0].toLowerCase():"favour");
+  const name=(profile&&profile.name)||(googleAcct&&googleAcct.name)||(email?email.split("@")[0].replace(/[._-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase()):"Tokay User");
+  const username=(profile&&profile.username)||(email?email.split("@")[0].toLowerCase():"tokayuser");
   if(user&&wallet&&wallet.address===addr){ refreshWalletBalances(); return; }
   const saved=store.get("profile:"+addr,null);
   finishSignIn(Object.assign({},saved||{},{name:(saved&&saved.name)||name,username:(saved&&saved.username)||username,email:email,walletAddress:addr}),kind);
@@ -736,7 +736,7 @@ async function startLogin(){
   const btn=$("liBtn"); if(btn) btn.disabled=true;
   try{
     const name=email.split("@")[0].replace(/[._-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase());
-    await privyEmailFlow(email,{name:name||"Favour",username:email.split("@")[0].toLowerCase()});
+    await privyEmailFlow(email,{name:name||"Tokay User",username:email.split("@")[0].toLowerCase()});
   }catch(e){ toast("Could not send the email code: "+privyErrorText(e)); }
   finally{ if(btn) btn.disabled=false; }
 }
@@ -831,7 +831,7 @@ async function connectWallet(){
                    (provider.publicKey&&provider.publicKey.toString()) || "";
       if(!addr) throw new Error("no address");
       wallet={address:addr,kind:"connected"};
-      finishSignIn({name:"Favour",username:"favour",email:""},"connected");
+      finishSignIn({name:"Tokay User",username:"tokayuser",email:""},"connected");
       return;
     }catch(e){ toast("Wallet connection was cancelled."); return; }
   }
@@ -879,7 +879,7 @@ function doImport(){
   importedSecretKey=secret; // memory only — never stored, never sent
   wallet={address:address,kind:"imported"}; closeModal();
   if(!user || !user.email){
-    finishSignIn({name:"Favour",username:"favour",email:""},"imported");
+    finishSignIn({name:"Tokay User",username:"tokayuser",email:""},"imported");
     setTimeout(()=>{ toast("Link your email in Settings to secure your account."); goPage("settings"); },600);
   } else finishSignIn(user,"imported");
 }
