@@ -8,7 +8,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
 :root{--green:#00B14F;--deep:#009E4A;--mint:#E6F7EE;--dark:#0B2419;--panel:#FAF9F6;--panel2:#FFFDF7;--bg:#F1EFE8;--circle:#EDF4F0;--yellow:#FFC531;--red:#FF4D6D;--ink:#0B1F16;--muted:#43564B;--line:#D8D2C2;--shadow:0 16px 38px rgba(40,35,15,.16)}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html{scroll-behavior:smooth;background:#F1EFE8}body{margin:0;overscroll-behavior-y:none;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:16px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html{scroll-behavior:smooth;background:#F1EFE8}body{margin:0;overscroll-behavior-y:contain;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:16px}
 button{font:inherit;cursor:pointer}input,select,textarea{font:inherit}img{max-width:100%}a{color:var(--deep);font-weight:800}
 .hidden{display:none!important}.green{color:var(--deep)}.red{color:#D92D20}.muted{color:var(--muted)}
 @keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
@@ -128,10 +128,16 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .askpill svg{width:19px;height:19px;stroke:var(--dark);fill:none;stroke-width:2.2;stroke-linecap:round}
 .askpill>span:nth-child(2){flex:1;min-width:0;color:#5A6B60;font-weight:700}
 .ailabel{background:var(--dark);color:#35E07F;border-radius:999px;padding:7px 12px;font-weight:900;font-size:12px;flex:0 0 auto}
-.balancecard{background:var(--green);color:#fff;border-radius:26px;padding:22px;display:flex;align-items:center;gap:16px;box-shadow:0 14px 30px rgba(0,177,79,.25)}
+.balancecard{background:var(--green);color:#fff;border-radius:26px;padding:22px;box-shadow:0 14px 30px rgba(0,177,79,.25)}
+.balgrid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:start}
+.balleft{min-width:0}.balright{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.netpill{background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:999px;padding:5px 11px;font-size:11px;font-weight:900;white-space:nowrap;line-height:1.2}
+.baltools{display:flex;gap:8px;align-items:center;justify-content:flex-end}
+.baltools button{display:inline-flex;gap:5px;align-items:center;background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 10px;font-weight:850;font-size:11px;cursor:pointer;white-space:nowrap}
+.baltools svg{width:15px;height:15px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
 .balancecard small{color:#D8F5E4;font-weight:850}.balancecard .amt{font-size:38px;font-weight:900;letter-spacing:-.6px;margin:4px 0}
 .balancecard p{margin:0;color:#D8F5E4;font-weight:750;font-size:13px}
-.addfunds{margin-left:auto;text-align:center;background:none;border:0;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:4px;cursor:pointer}
+.addfunds{margin-left:0;text-align:center;background:none;border:0;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:4px;cursor:pointer}
 .addcircle{width:64px;height:64px;border-radius:50%;background:var(--panel);color:var(--deep);display:flex;align-items:center;justify-content:center;margin:0 auto;box-shadow:0 6px 16px rgba(11,36,25,.18)}
 .addcircle svg{width:34px;height:34px;display:block;stroke:var(--deep);fill:none;stroke-width:3.2;stroke-linecap:round}
 .addfunds>span:last-child{font-size:13px;font-weight:900;line-height:1}
@@ -401,9 +407,15 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
  .composer{bottom:88px}.attachpreview{bottom:150px}.chatlog{padding-bottom:176px}#toast{bottom:162px!important}
 }
 @media(max-width:480px){
- html,body{overflow-x:hidden}
+ /* overflow-x:hidden on html/body makes body the scroller on Android:
+    window.scrollY stays 0, pull-to-refresh then eats every downward swipe
+    and the page feels stuck. clip prevents sideways scroll without
+    creating a scroll container. */
+ html,body{overflow-x:clip}
+ .main,.page,.quick,.qaction,.panel,.balancecard,.darkchart,.banner{touch-action:pan-y}
  .quick{grid-template-columns:repeat(4,1fr);gap:8px}.qaction{font-size:11px;padding:12px 4px}.qcircle,.qcircle svg{max-width:100%}.qcircle{width:44px;height:44px}
- .balancecard{padding:18px}.balancecard .amt{font-size:30px}.addcircle{width:56px;height:56px}.addcircle svg{width:30px;height:30px}
+ .balancecard{padding:18px 16px}.balancecard .amt{font-size:30px}.addcircle{width:56px;height:56px}.addcircle svg{width:30px;height:30px}
+ .balgrid{gap:8px 10px}.baltools button{padding:6px 8px;font-size:10px}.netpill{font-size:10px;padding:5px 9px}
  .bubble,.incard{max-width:92%}.incard{margin-left:0}
  .feedstrip{white-space:normal;border-radius:18px;line-height:1.5}
  .pubbtns .btn{flex:1;min-width:0;padding:12px 8px;font-size:14px}
@@ -704,12 +716,12 @@ function solAmount(){ return Number(holdings.SOL)||0; }
 function balanceNoteText(home){
   const breakdown=holdingsBreakdown();
   if(home){ /* Home stays calm: refresh happens silently in background */
-    if(breakdown) return breakdown+" · Solana mainnet";
-    if(!walletLoaded) return "Solana mainnet";
+    if(breakdown) return breakdown;
+    if(!walletLoaded) return "Loading balance…";
     return "No funds yet. Add funds to get started.";
   }
   if(balanceError) return "Couldn't refresh — tap to retry"+(breakdown?" · "+breakdown:"");
-  if(breakdown) return breakdown+" · Solana mainnet"+(balanceRefreshing?" · refreshing…":"");
+  if(breakdown) return breakdown+(balanceRefreshing?" · refreshing…":"");
   if(balanceRefreshing) return "Refreshing balance…";
   return walletLoaded?"No funds yet. Add funds to get started.":"Loading balance…";
 }
@@ -2292,6 +2304,8 @@ async function logOut(){
 /* ---------- Shell ---------- */
 const NAV=[["home","Home"],["chat","Chat"],["bots","Bots"],["wallet","Wallet"],["markets","Markets"],["settings","Settings"]];
 let pageMounted={}, pageScroll={};
+/* Real scroll offset even if body is the scroller (mobile overflow quirks). */
+function pageScrollTop(){ const el=document.scrollingElement||document.documentElement; return el?el.scrollTop:window.scrollY; }
 function renderApp(){
   ensureWallet("email");
   $("app").innerHTML = '<div class="shell">'
@@ -2330,7 +2344,7 @@ function goPage(page,force){
   }
   hideToast();
   const oldLog=$("chatlog"); if(oldLog&&oldLog.innerHTML.trim()) chatHtml=oldLog.innerHTML;
-  if(currentPage) pageScroll[currentPage]=window.scrollY;
+  if(currentPage) pageScroll[currentPage]=pageScrollTop();
   currentPage=page;
   document.querySelectorAll("[data-nav]").forEach(b=>b.classList.toggle("on",b.dataset.nav===page));
   const firstMount=!pageMounted[page];
@@ -2345,7 +2359,7 @@ function goPage(page,force){
    preserves scroll, no entrance animation, no blink. */
 function softRerender(){
   const main=$("main"); if(!main||!currentPage) return;
-  const y=window.scrollY;
+  const y=pageScrollTop();
   const oldLog=$("chatlog"); if(oldLog&&oldLog.innerHTML.trim()) chatHtml=oldLog.innerHTML;
   main.innerHTML='<section class="page on noanim">'+pageView(currentPage)+'</section>';
   if(currentPage==="home") drawHomeChart(homeRange);
@@ -2368,19 +2382,22 @@ function initPullRefresh(){
     if(spin) el.style.transform="translate(-50%,52px)";
   }
   document.addEventListener("touchstart",e=>{
+    startY=null; pull=0;
     if(refreshing||$("modalRoot").innerHTML) return;
     if(!["home","wallet"].includes(currentPage)) return;
-    if(window.scrollY>2) return;
-    startY=e.touches[0].clientY; pull=0;
+    if(pageScrollTop()>2) return; /* only at the very top */
+    /* Never trap a scroll that starts on a button/chart/input (quick actions). */
+    if(e.target&&e.target.closest&&e.target.closest("button,canvas,a,input,select,textarea,.mlist-scroll")) return;
+    startY=e.touches[0].clientY;
   },{passive:true});
   document.addEventListener("touchmove",e=>{
     if(startY==null||refreshing) return;
     const dy=e.touches[0].clientY-startY;
-    if(dy<=0){ pull=0; setInd(0); return; }
-    if(window.scrollY>2){ startY=null; setInd(0); return; }
+    if(dy<=0){ startY=null; pull=0; setInd(0); return; } /* scrolling down the page: hands off */
+    if(pageScrollTop()>2){ startY=null; setInd(0); return; }
     pull=dy*0.45; /* resistance, native feel */
     setInd(pull);
-    if(pull>6&&e.cancelable) e.preventDefault();
+    if(pull>10&&pageScrollTop()<=2&&e.cancelable) e.preventDefault();
   },{passive:false});
   document.addEventListener("touchend",async()=>{
     if(startY==null) return;
@@ -2391,6 +2408,7 @@ function initPullRefresh(){
     refreshing=false; pull=0; setInd(0);
     if(currentPage==="wallet") softRerender(); else renderDynamic();
   },{passive:true});
+  document.addEventListener("touchcancel",()=>{ startY=null; pull=0; setInd(0); },{passive:true});
 }
 function renderDynamic(){
   document.querySelectorAll("[data-price]").forEach(el=>{ const t=tokenBy(el.dataset.price);
@@ -2469,13 +2487,16 @@ function viewHome(){
     +(unread?'<span class="badge-dot" data-notif-badge>'+unread+'</span>':"")+'</button>'
     +'<button class="iconbtn" onclick="goPage(\'settings\')" aria-label="Settings">'+I.settings+'</button></div></div>'
     +'<button class="askpill" onclick="goPage(\'chat\')"><span class="ic">'+I.search+'</span><span>Ask anything… chart, trade, send</span><span class="ailabel">AI</span></button>'
-    +'<div class="balancecard rise tappable" onclick="goPage(\'wallet\')" role="button" aria-label="Open wallet"><div><small>Available wallet</small>'
+    +'<div class="balancecard rise tappable" onclick="goPage(\'wallet\')" role="button" aria-label="Open wallet"><div class="balgrid">'
+    +'<div class="balleft"><small>Available wallet</small>'
     +'<div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(totalBalance()))+'</div>'
-    +'<p class="balnote plain" data-balance-note="home">'+balanceNoteText(true)+'</p>'
-    +'<div class="balancetools"><button data-hide-toggle onclick="toggleBalanceHidden(event)" aria-label="'+(balanceHidden?"Show balance":"Hide balance")+'">'
+    +'<p class="balnote plain" data-balance-note="home">'+balanceNoteText(true)+'</p></div>'
+    +'<div class="balright"><span class="netpill">Solana mainnet</span>'
+    +'<button class="addfunds" onclick="event.stopPropagation();openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button>'
+    +'<div class="baltools"><button data-hide-toggle onclick="toggleBalanceHidden(event)" aria-label="'+(balanceHidden?"Show balance":"Hide balance")+'">'
     +(balanceHidden?I.eye:I.eyeoff)+(balanceHidden?"Show":"Hide")+'</button>'
-    +'<button onclick="event.stopPropagation();copyText(\''+wallet.address+'\')" aria-label="Copy wallet address">'+I.copy+'Copy address</button></div></div>'
-    +'<button class="addfunds" onclick="event.stopPropagation();openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button></div>'
+    +'<button onclick="event.stopPropagation();copyText(\''+wallet.address+'\')" aria-label="Copy wallet address">'+I.copy+'Copy</button></div>'
+    +'</div></div></div>'
     +'<div class="homegrid"><div class="darkchart rise1 tappable" onclick="goPage(\'markets\');openTrade(\'SOL\')" role="button" aria-label="Trade SOL">'
     +'<small>SOL / USD · LIVE CHART</small>'
     +'<div class="price"><span data-price-only="SOL">'+(sol.price==null?"—":fmtPrice(sol.price))+'</span> <span id="homeChange" class="up">—</span></div>'
@@ -3284,10 +3305,13 @@ function viewWallet(){
     :'<div class="hint" style="padding:10px 0">No activity yet. Your sends, swaps and payments will show here.</div>';
   return '<div class="toprow"><div><h1>Wallet</h1><div class="topsub">Solana mainnet · '+esc(displayName())+'’s wallet</div></div>'
     +'<span class="verified" style="margin-left:auto;padding:10px 15px;font-size:13px">● Wallet connected</span></div>'
-    +'<div class="balancecard" style="margin-top:16px"><div><small>Available balance</small><div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(totalBalance()))+'</div>'
-    +'<p class="balnote" data-balance-note="wallet" onclick="manualRefreshBalance(event)">'+balanceNoteText()+'</p>'
-    +'<div class="balancetools"><button class="balrefresh" onclick="manualRefreshBalance(event)" aria-label="Refresh balance"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>Refresh balance</button></div></div>'
-    +'<button class="addfunds" onclick="openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button></div>'
+    +'<div class="balancecard" style="margin-top:16px"><div class="balgrid">'
+    +'<div class="balleft"><small>Available balance</small><div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(totalBalance()))+'</div>'
+    +'<p class="balnote" data-balance-note="wallet" onclick="manualRefreshBalance(event)">'+balanceNoteText()+'</p></div>'
+    +'<div class="balright"><span class="netpill">Solana mainnet</span>'
+    +'<button class="addfunds" onclick="openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button>'
+    +'<div class="baltools"><button class="balrefresh" onclick="manualRefreshBalance(event)" aria-label="Refresh balance"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>Refresh</button></div>'
+    +'</div></div></div>'
     +'<div class="actions4">'
     +'<button class="qaction" onclick="openSend()"><span class="qcircle">'+I.send+'</span>Send</button>'
     +'<button class="qaction" onclick="openReceive()"><span class="qcircle">'+I.receive+'</span>Receive</button>'
