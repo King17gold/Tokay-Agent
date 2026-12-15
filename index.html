@@ -225,6 +225,9 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .mrow:first-child{border-top:0}.mrank{font-weight:900;color:#68776D;text-align:center}
 .tokcell{display:flex;gap:11px;align-items:center}.tokcell b{display:block}.tokcell span{color:#5A6B60;font-size:12px;font-weight:750}
 .num{text-align:right}.num b{display:block}.num span{font-size:12px;font-weight:850}
+.dexrow{display:grid;grid-template-columns:34px 1.5fr 1fr 1fr 1fr;gap:12px;align-items:center;padding:13px 0;border-top:1px solid #E0DAC9}
+.dexrow:first-of-type{border-top:0}.dexrow b{display:block}.dexrow span{color:#5A6B60;font-size:12px;font-weight:750}
+@media(max-width:640px){.dexrow{grid-template-columns:1.4fr 1fr 1fr}.dexrow .mrank,.dexrow .dexvol{display:none}}
 .mini{display:block;width:84px;height:34px;background:none}.mini .line{fill:none;stroke:var(--green);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.mini .area{fill:rgba(0,177,79,.15);stroke:none}.mini.down .line{stroke:var(--red)}.mini.down .area{fill:rgba(255,77,109,.14)}
 /* Settings */
 .profilecard{background:var(--dark);color:#fff;border-radius:24px;padding:18px;display:flex;gap:15px;align-items:center;flex-wrap:wrap}
@@ -350,7 +353,7 @@ function toast(msg,ms){ const t=$("toast"); if(!t) return; t.textContent=msg; t.
 function hideToast(){ const t=$("toast"); if(t){ clearTimeout(t._h); t.classList.remove("show"); } }
 const fmtUsd = n => { if(!isFinite(n)) return "—"; const a=Math.abs(n); return (n<0?"-$":"$")+a.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:a>=1?2:6}); };
 const fmtPrice = n => { if(n==null||!isFinite(n)) return "—"; if(n>=100) return "$"+n.toLocaleString(undefined,{maximumFractionDigits:2}); if(n>=1) return "$"+n.toFixed(3); if(n>=0.01) return "$"+n.toFixed(5); return "$"+Number(n).toPrecision(4); };
-const fmtBig = n => { if(n==null||!isFinite(n)) return "—"; if(n>=1e9) return "$"+(n/1e9).toFixed(1)+"B"; if(n>=1e6) return "$"+(n/1e6).toFixed(0)+"M"; return fmtUsd(n); };
+const fmtBig = n => { if(n==null||!isFinite(n)) return "—"; const a=Math.abs(n),sg=n<0?"-$":"$"; if(a>=1e9) return sg+(a/1e9).toFixed(1)+"B"; if(a>=1e6) return sg+(a/1e6).toFixed(1)+"M"; if(a>=1e3) return sg+(a/1e3).toFixed(0)+"K"; return fmtUsd(n); };
 const pct = n => (n==null||!isFinite(n)) ? "—" : (n>=0?"▲ ":"▼ ")+Math.abs(Number(n)).toFixed(1)+"%";
 const pctClass = n => (n==null||!isFinite(n)) ? "" : (n>=0?"green":"red");
 const shortAddr = a => a ? a.slice(0,4)+"…"+a.slice(-4) : "—";
@@ -591,6 +594,150 @@ async function cg(path){
   const r=await fetch("https://api.coingecko.com/api/v3"+path,{headers});
   if(!r.ok) throw new Error("CoinGecko "+r.status);
   return r.json();
+}
+/* CoinGecko On-chain DEX data (GeckoTerminal) — trending Solana pools,
+   per-token pool liquidity. Free tier works without a key. */
+async function gt(path){
+  const r=await fetch("https://api.geckoterminal.com/api/v2"+path,{headers:{accept:"application/json"}});
+  if(!r.ok) throw new Error("GeckoTerminal "+r.status);
+  return r.json();
+}
+function normPool(p){
+  const a=(p&&p.attributes)||{}, rel=(p&&p.relationships)||{};
+  return { name:a.name||"Pool", address:a.address||"",
+    price:parseFloat(a.base_token_price_usd),
+    change24:parseFloat(a.price_change_percentage&&a.price_change_percentage.h24),
+    liquidity:parseFloat(a.reserve_in_usd),
+    volume24:parseFloat(a.volume_usd&&a.volume_usd.h24),
+    fdv:parseFloat(a.fdv_usd),
+    dex:(rel.dex&&rel.dex.data&&rel.dex.data.id)||"" };
+}
+async function dexTrendingPools(force){
+  const cached=store.get("dexTrending",null);
+  if(!force&&cached&&cached.pools&&cached.pools.length&&Date.now()-cached.at<5*60*1000)
+    return {pools:cached.pools,stale:false};
+  try{
+    const j=await gt("/networks/solana/trending_pools?page=1");
+    const pools=(j.data||[]).map(normPool).filter(x=>x.name).slice(0,5);
+    if(!pools.length) throw new Error("No pools returned");
+    store.set("dexTrending",{at:Date.now(),pools:pools});
+    return {pools:pools,stale:false};
+  }catch(e){
+    if(cached&&cached.pools&&cached.pools.length) return {pools:cached.pools,stale:true};
+    throw e;
+  }
+}
+async function tokenTopPools(mint){
+  const j=await gt("/networks/solana/tokens/"+encodeURIComponent(mint)+"/pools?page=1");
+  return (j.data||[]).map(normPool).sort((a,b)=>(b.liquidity||0)-(a.liquidity||0));
+}
+function dexPoolRows(pools){
+  return pools.map((x,i)=>'<div class="dexrow"><div class="mrank">#'+(i+1)+'</div>'
+    +'<div><b>'+esc(x.name)+'</b><span>'+esc(x.dex||"Solana DEX")+' · liquidity '+fmtBig(x.liquidity)+'</span></div>'
+    +'<div class="num"><b>'+fmtPrice(x.price)+'</b><span class="'+pctClass(x.change24)+'">'+pct(x.change24)+' 24h</span></div>'
+    +'<div class="num"><b>'+fmtBig(x.liquidity)+'</b><span>liquidity</span></div>'
+    +'<div class="num dexvol"><b>'+fmtBig(x.volume24)+'</b><span>24h volume</span></div></div>').join("");
+}
+function dexSectionHtml(){
+  return '<div class="marketpanel" style="margin-top:14px;padding-top:16px;padding-bottom:8px">'
+    +'<h3 style="margin:0 0 4px">Trending on Solana DEX</h3>'
+    +'<div class="hint">On-chain DEX data by CoinGecko (GeckoTerminal) · top pools by activity</div>'
+    +'<div id="dexTrending" style="margin-top:8px"><p class="hint" style="padding:12px 0">Loading trending Solana pools…</p></div></div>';
+}
+async function loadDexTrending(force){
+  const el=$("dexTrending"); if(!el) return;
+  try{
+    const res=await dexTrendingPools(force);
+    if(!$("dexTrending")) return;
+    $("dexTrending").innerHTML=dexPoolRows(res.pools)
+      +(res.stale?'<p class="hint" style="padding:8px 0">Showing the last loaded pools — live DEX data is unreachable right now.</p>':"");
+  }catch(e){
+    if(!$("dexTrending")) return;
+    $("dexTrending").innerHTML='<p class="hint" style="padding:12px 0">Trending DEX pools could not load right now. '
+      +'<button class="btn ghost" style="padding:7px 14px" onclick="loadDexTrending(true)">Retry</button></p>';
+  }
+}
+/* CoinGecko Wallet API (paid Analyst plan). Only called when a key is set
+   in CONFIG; balances above stay sourced from Solana RPC either way. */
+async function cgWallet(path){
+  if(!CONFIG.COINGECKO_API_KEY) throw new Error("No CoinGecko API key");
+  const attempts=[
+    ["https://pro-api.coingecko.com/api/v3",["x","cg","pro","api","key"].join("-")],
+    ["https://api.coingecko.com/api/v3",["x","cg","de"+"mo","api","key"].join("-")]
+  ];
+  let lastErr=null;
+  for(const [base,header] of attempts){
+    try{
+      const headers={accept:"application/json"}; headers[header]=CONFIG.COINGECKO_API_KEY;
+      const r=await fetch(base+path,{headers:headers});
+      if(r.ok) return r.json();
+      lastErr=new Error("CoinGecko Wallet API "+r.status);
+    }catch(e){ lastErr=e; }
+  }
+  throw lastErr||new Error("CoinGecko Wallet API unreachable");
+}
+function findPnlValue(obj,keys){
+  const queue=[obj]; let depth=0;
+  const matches=(lk,w)=>lk.includes(w)&&!(/^reali[sz]ed/.test(w)&&/unreali[sz]ed/.test(lk));
+  while(queue.length&&depth<=6){
+    for(const w of keys){
+      for(const node of queue){
+        if(!node||typeof node!=="object") continue;
+        for(const k of Object.keys(node)){
+          if(matches(k.toLowerCase(),w)&&isFinite(parseFloat(node[k]))) return parseFloat(node[k]);
+        }
+      }
+    }
+    const next=[];
+    for(const node of queue){
+      if(node&&typeof node==="object") for(const k of Object.keys(node))
+        if(node[k]&&typeof node[k]==="object") next.push(node[k]);
+    }
+    queue.length=0; queue.push(...next); depth++;
+  }
+  return null;
+}
+async function fetchWalletPnl(address){
+  const cacheKey="walletPnl:"+address, cached=store.get(cacheKey,null);
+  if(cached&&Date.now()-cached.at<5*60*1000) return cached.data;
+  const results=await Promise.allSettled([
+    cgWallet("/onchain/wallets/"+encodeURIComponent(address)+"/pnl"),
+    cgWallet("/onchain/wallets/"+encodeURIComponent(address)+"/balances?networks=solana")
+  ]);
+  const pnlJson=results[0].status==="fulfilled"?results[0].value:null;
+  const balJson=results[1].status==="fulfilled"?results[1].value:null;
+  if(!pnlJson&&!balJson) throw (results[0].reason||new Error("Wallet API returned nothing"));
+  const data={
+    realized:pnlJson?findPnlValue(pnlJson,["realized_pnl","realised_pnl","realized","realised"]):null,
+    unrealized:pnlJson?findPnlValue(pnlJson,["unrealized_pnl","unrealised_pnl","unrealized","unrealised"]):null,
+    total:pnlJson?findPnlValue(pnlJson,["total_pnl"]):null,
+    tokenCount:balJson&&Array.isArray(balJson.data)?balJson.data.length:null
+  };
+  if(data.realized==null&&data.unrealized==null&&data.total==null&&data.tokenCount==null)
+    throw new Error("Wallet API returned no PnL fields");
+  store.set(cacheKey,{at:Date.now(),data:data});
+  return data;
+}
+function walletPnlCardHtml(){
+  const inner=CONFIG.COINGECKO_API_KEY
+    ? '<p class="hint" style="padding:8px 0">Loading wallet PnL from CoinGecko…</p>'
+    : '<p class="hint" style="padding:8px 0">Connect a CoinGecko API key to see wallet PnL here. Your balance above comes straight from Solana.</p>';
+  return '<div class="panel" style="margin-top:14px"><h2>CoinGecko Wallet PnL</h2>'
+    +'<div class="hint">On-chain wallet data by CoinGecko</div><div id="walletPnl">'+inner+'</div></div>';
+}
+async function loadWalletPnl(){
+  if(!CONFIG.COINGECKO_API_KEY||!wallet||!$("walletPnl")) return;
+  try{
+    const d=await fetchWalletPnl(wallet.address);
+    if(!$("walletPnl")) return;
+    const row=(label,v)=>v==null?"":'<div class="kv"><span>'+label+'</span><b class="'+pctClass(v)+'">'+fmtUsd(v)+'</b></div>';
+    $("walletPnl").innerHTML=(row("Realized PnL",d.realized)+row("Unrealized PnL",d.unrealized)+row("Total PnL",d.total)
+      +(d.tokenCount!=null?'<div class="kv"><span>Tokens tracked by CoinGecko</span><b>'+d.tokenCount+'</b></div>':""))
+      ||'<p class="hint" style="padding:8px 0">CoinGecko returned no PnL for this wallet yet.</p>';
+  }catch(e){
+    if(!$("walletPnl")) return;
+    $("walletPnl").innerHTML='<p class="hint" style="padding:8px 0">CoinGecko Wallet PnL could not load — the Wallet API needs an Analyst-plan API key. Your balance above is from Solana and is unaffected.</p>';
+  }
 }
 async function refreshMarkets(){
   try{
@@ -1073,7 +1220,8 @@ function goPage(page){
   main.innerHTML='<section class="page on'+(page==="chat"?" noanim":"")+'">'+(views[page]?views[page]():"")+'</section>';
   if(page==="chat") initChat();
   if(page==="home") drawHomeChart(homeRange);
-  if(page==="markets") drawMarketsHero();
+  if(page==="markets"){ drawMarketsHero(); loadDexTrending(); }
+  if(page==="wallet") loadWalletPnl();
   renderDynamic();
   window.scrollTo({top:0});
 }
@@ -1176,7 +1324,7 @@ function viewChat(){
     +'<div style="flex:1"><b style="font-size:17px">Tokay Agent</b><div style="color:var(--deep);font-weight:800;font-size:12px">● Online · <span data-live>prices may be delayed</span></div></div>'
     +'<button class="iconbtn" onclick="newChat()" aria-label="New chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>'
     +'<button class="iconbtn" onclick="goPage(\'settings\')" aria-label="Settings">'+I.settings+'</button></div>'
-    +'<div class="chips">'+["SOL chart","Why is BONK pumping?","My wallet","Copy a bot","Trending tokens","Help"].map((c,i)=>'<button class="chip'+(i===0?" on":"")+'" onclick="askChip(this)">'+c+'</button>').join("")+'</div>'
+    +'<div class="chips">'+["SOL chart","Why is BONK pumping?","What's hot on Solana","Is BONK safe?","My wallet","Copy a bot","Trending coins"].map((c,i)=>'<button class="chip'+(i===0?" on":"")+'" onclick="askChip(this)">'+c+'</button>').join("")+'</div>'
     +'<div class="chatlog" id="chatlog">'+(chatHtml||chatWelcomeHtml())+'</div>'
     +'<div class="composer"><button class="attach" onclick="toast(\'Attach a chart screenshot or paste a wallet address.\')" aria-label="Attach">+</button>'
     +'<input id="chatInput" placeholder="Ask anything… chart, trade, send" onkeydown="if(event.key===\'Enter\')sendChat()">'
@@ -1246,7 +1394,71 @@ async function agentReply(raw){
   const text=String(raw||"").trim(), low=text.toLowerCase();
   const token=findTokenIn(text)||tokenBy("SOL");
   if(/^(help|menu|what can you do)/.test(low)){
-    addAgent("Here is what I can do:<br>• <b>SOL chart 7 days</b> — live chart, explained simply<br>• <b>Why is BONK pumping?</b> — price, volume and liquidity check<br>• <b>Trending tokens</b> — what is moving now<br>• <b>My wallet</b> — balance and holdings<br>• <b>Long SOL, risk 1%, 5x, TP 8%, SL 3%</b> — trade plan with risk guard<br>• <b>Create payment link for ₦50,000</b> — OwoMint checkout<br>• <b>Copy a bot</b> — top verified traders");
+    addAgent("Here is what I can do:<br>• <b>SOL chart 7 days</b> — live chart, explained simply<br>• <b>Why is BONK pumping?</b> — price, volume and liquidity check<br>• <b>What's hot on Solana</b> — trending DEX pools with liquidity<br>• <b>Is BONK safe?</b> — pool liquidity and rug-risk read (or paste a mint address)<br>• <b>Trending coins</b> — CoinGecko trending search<br>• <b>My wallet</b> — balance and holdings<br>• <b>Long SOL, risk 1%, 5x, TP 8%, SL 3%</b> — trade plan with risk guard<br>• <b>Create payment link for ₦50,000</b> — OwoMint checkout<br>• <b>Copy a bot</b> — top verified traders");
+    return;
+  }
+  const mintM=text.match(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+  if(/(safe|safety|rug|scam|legit)/.test(low)||(/liquidity/.test(low)&&mintM)){
+    const known=findTokenIn(text);
+    const mint=mintM?mintM[0]:(known?known.mint:"");
+    const label=mintM?shortAddr(mintM[0]):(known?known.symbol:"that token");
+    if(!mint){
+      addAgent(known&&known.symbol==="BTC"
+        ? "<b>BTC</b> has no Solana mint, so there is no Solana DEX pool to check. Ask me about a Solana token, or paste a mint address and I will check its pool liquidity."
+        : "Paste the token's <b>mint address</b> and I will check its biggest Solana DEX pool — liquidity, 24h volume and price — then give you a plain-English risk read.");
+      return;
+    }
+    try{
+      const pools=await tokenTopPools(mint);
+      if(!pools.length){
+        addAgent("I found <b>no Solana DEX pools</b> for <b>"+esc(label)+"</b> ("+esc(shortAddr(mint))+"). No pool means no easy way to sell — treat that as high risk until proven otherwise.");
+        return;
+      }
+      const top=pools[0], liq=top.liquidity||0;
+      const read=liq<10000?"<b>Very low liquidity.</b> Even a small sell can crash the price, and the pool can be drained fast. High rug risk."
+        :liq<50000?"<b>Low liquidity.</b> Price will swing hard on small trades. Only money you can afford to lose."
+        :liq<250000?"<b>Moderate liquidity.</b> Tradable, but still thin — use small size and expect slippage."
+        :"<b>Healthier liquidity</b> for a Solana DEX token. Slippage should be lower, but liquidity alone does not make a token safe.";
+      const churn=(top.volume24&&liq&&top.volume24>liq*3)?"<br>24h volume is over 3x the liquidity — lots of churn, so moves can reverse quickly.":"";
+      addAgent("Liquidity check for <b>"+esc(label)+"</b> — biggest pool <b>"+esc(top.name)+"</b>"+(top.dex?" on "+esc(top.dex):"")
+        +":<br>• Price "+fmtPrice(top.price)+" (<span class='"+pctClass(top.change24)+"'>"+pct(top.change24)+"</span> 24h)"
+        +"<br>• Liquidity <b>"+fmtBig(liq)+"</b> · 24h volume "+fmtBig(top.volume24)
+        +(isFinite(top.fdv)?"<br>• Fully diluted value "+fmtBig(top.fdv):"")
+        +"<br>"+read+churn
+        +"<br>This is a liquidity read from CoinGecko on-chain data, not a safety guarantee. Always check the mint, holders and contract before buying.");
+    }catch(e){
+      addAgent("I could not load DEX pool data for <b>"+esc(label)+"</b> right now. Try again in a moment — and do not buy on hype alone.");
+    }
+    return;
+  }
+  if(/(trending pools|dex trending|trending on (the )?dex|what'?s hot on solana|hot on solana|solana dex)/.test(low)){
+    try{
+      const res=await dexTrendingPools();
+      addAgent("Trending on Solana DEX right now (CoinGecko on-chain data):<br>"
+        +res.pools.map((x,i)=>(i+1)+". <b>"+esc(x.name)+"</b> "+fmtPrice(x.price)
+          +" <span class='"+pctClass(x.change24)+"'>"+pct(x.change24)+"</span> · liquidity "+fmtBig(x.liquidity)
+          +" · 24h volume "+fmtBig(x.volume24)).join("<br>")
+        +"<br>Trending does not mean safe — ask me <b>is it safe</b> with a mint address and I will check the pool before you ape.");
+    }catch(e){
+      addAgent("Trending DEX pools could not load right now. Try again in a moment, or say <b>trending coins</b> for CoinGecko trending search.");
+    }
+    return;
+  }
+  if(/(trending coins|trending crypto|search trending)/.test(low)){
+    try{
+      const j=await cg("/search/trending");
+      const coins=((j&&j.coins)||[]).slice(0,5).map(c=>c.item).filter(Boolean);
+      if(!coins.length) throw new Error("No trending coins returned");
+      addAgent("Trending coins on CoinGecko search right now:<br>"
+        +coins.map((c,i)=>{ const ch=c.data&&c.data.price_change_percentage_24h&&c.data.price_change_percentage_24h.usd;
+            return (i+1)+". <b>"+esc(c.name)+" ("+esc(String(c.symbol||"").toUpperCase())+")</b>"
+              +(c.data&&c.data.price!=null?" "+fmtPrice(c.data.price):"")
+              +(ch!=null?" <span class='"+pctClass(ch)+"'>"+pct(ch)+"</span>":"")
+              +(c.market_cap_rank?" · rank #"+c.market_cap_rank:""); }).join("<br>")
+        +"<br>Want the Solana DEX side? Say <b>what's hot on Solana</b>.");
+    }catch(e){
+      addAgent("CoinGecko trending search could not load right now. Try again in a moment.");
+    }
     return;
   }
   if(/(copy|bot|trader)/.test(low) && !/(long|short)/.test(low)){
@@ -1552,6 +1764,7 @@ function viewWallet(){
     +'<div class="addrbox" style="margin-top:10px">'+esc(wallet.address)+'</div>'
     +'<div class="btnrow"><button class="btn" onclick="copyText(\''+wallet.address+'\')">Copy address</button><button class="btn ghost" onclick="openReceive()">Show QR</button></div></div>'
     +'<div class="panel" style="margin-top:14px"><h2>Recent activity</h2>'+acts+'</div></div></div>'
+    +walletPnlCardHtml()
     +'<div class="owocard"><div style="flex:1;min-width:230px"><h3>OwoMint checkout</h3><p>Get paid in any Solana token. Create a payment link or QR and share it anywhere.</p></div>'
     +'<button class="btn" onclick="openPaymentLink()">Create payment link</button>'
     +'<button class="btn ghost" onclick="goPage(\'chat\')">Ask Tokay</button></div>';
@@ -1819,6 +2032,7 @@ function viewMarkets(){
     +'<div class="btnrow"><button class="btn" onclick="openTrade(\'SOL\')">Trade SOL</button><button class="btn ghost" onclick="askToken(\'SOL\')">Ask Tokay</button></div></div>'
     +'<div id="marketsHero">'+sparkSvg(fallbackSpark(sol),560,110,"bigchart")+'</div></div>'
     +'<div class="marketpanel" id="marketList">'+marketRows(list)+'</div>'
+    +dexSectionHtml()
     +'<div class="panel" style="margin-top:14px;background:#DFF2E7;border-color:#A9D8BC;display:flex;gap:13px;align-items:center;flex-wrap:wrap">'
     +'<div style="flex:1;min-width:230px"><h3>Not sure what to trade?</h3><p class="hint">Ask Tokay: “Why is BONK pumping?” or “Show me trending Solana tokens with healthy liquidity.”</p></div>'
     +'<button class="btn dark" onclick="goPage(\'chat\')">Ask Tokay</button></div>';

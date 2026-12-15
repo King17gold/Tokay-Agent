@@ -44,11 +44,30 @@ python3 -m http.server 8000
 
 ## Integrations
 
-- **CoinGecko API** — live prices, charts, trending data and token logos
-  from `api.coingecko.com/api/v3`. Works without a key at public rate
-  limits; add a key in `CONFIG.COINGECKO_API_KEY` in `index.html` for
-  higher limits. If the network is unreachable the UI keeps last known
-  prices so nothing breaks.
+- **CoinGecko Crypto API** — live prices, charts and token logos from
+  `api.coingecko.com/api/v3` (`/coins/markets`,
+  `/coins/{id}/market_chart`), plus trending search (`/search/trending`,
+  chat: "trending coins"). Works without a key at public rate limits;
+  add a key in `CONFIG.COINGECKO_API_KEY` in `index.html` for higher
+  limits. If the network is unreachable the UI keeps last known prices
+  so nothing breaks.
+- **CoinGecko On-chain DEX API (GeckoTerminal)** — "Trending on Solana
+  DEX" on Markets and chat ("what's hot on Solana") from
+  `api.geckoterminal.com/api/v2/networks/solana/trending_pools` (pool
+  price, 24h change, liquidity/`reserve_in_usd`, 24h volume, FDV;
+  cached 5 minutes). Chat safety checks ("is BONK safe?", or paste a
+  mint address) use `/networks/solana/tokens/{mint}/pools` for the
+  biggest pool's liquidity/volume and a plain-English rug-risk read —
+  never a safety guarantee. The keyless GeckoTerminal tier is used
+  because CoinGecko `/onchain/*` endpoints return 401 without a key.
+- **CoinGecko Wallet API** — when `CONFIG.COINGECKO_API_KEY` is set, the
+  Wallet page shows a "CoinGecko Wallet PnL" card (realized/unrealized
+  PnL, tokens tracked) from `/onchain/wallets/{address}/pnl` and
+  `/onchain/wallets/{address}/balances?networks=solana`, trying
+  `pro-api.coingecko.com` first, then `api.coingecko.com`. This is a
+  paid Analyst-plan API; without a key (or if the key lacks access) the
+  card says so plainly and shows no invented numbers. Wallet balances
+  always come from Solana RPC, never from this API.
 - **Privy (email login + embedded Solana wallet)** — integration-ready.
   Create an app at privy.io and put its app ID in `CONFIG.PRIVY_APP_ID`.
   Until then the email/code flow runs as a local session and generates a
