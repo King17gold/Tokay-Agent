@@ -339,7 +339,7 @@ const store = {
   get(k,d){ try{ const v=localStorage.getItem("tokay-agent:"+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
   set(k,v){ try{ localStorage.setItem("tokay-agent:"+k,JSON.stringify(v)); }catch(e){} }
 };
-function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),2600); }
+function toast(msg,ms){ const t=$("toast"); if(!t) return; t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),ms||2600); }
 const fmtUsd = n => { if(!isFinite(n)) return "—"; const a=Math.abs(n); return (n<0?"-$":"$")+a.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:a>=1?2:6}); };
 const fmtPrice = n => { if(!isFinite(n)) return "—"; if(n>=100) return "$"+n.toLocaleString(undefined,{maximumFractionDigits:2}); if(n>=1) return "$"+n.toFixed(3); if(n>=0.01) return "$"+n.toFixed(5); return "$"+Number(n).toPrecision(4); };
 const fmtBig = n => { if(!isFinite(n)) return "—"; if(n>=1e9) return "$"+(n/1e9).toFixed(1)+"B"; if(n>=1e6) return "$"+(n/1e6).toFixed(0)+"M"; return fmtUsd(n); };
@@ -637,7 +637,7 @@ function finishSignIn(profile,kind){
    privy-vanilla-starter example: create client -> initialize() ->
    mount secure iframe + setMessagePoster/onMessage -> auth methods. */
 let privyClient=null, privyLoading=null, privyMod=null;
-const PRIVY_EMBEDDED={ethereum:{createOnLogin:"user-without-wallets"},solana:{createOnLogin:"user-without-wallets"}};
+const PRIVY_EMBEDDED={ethereum:{createOnLogin:"users-without-wallets"},solana:{createOnLogin:"users-without-wallets"}};
 async function loadPrivy(){
   if(!CONFIG.PRIVY_APP_ID) return null;
   if(privyClient) return privyClient;
@@ -722,7 +722,7 @@ async function privyEmailFlow(email,profile){
   await client.auth.email.sendCode(email);
   toast("Code sent to "+email+". Check your inbox.");
   showCodeStep(email,async(code)=>{
-    const session=await client.auth.email.loginWithCode(email,code,undefined,PRIVY_EMBEDDED);
+    const session=await client.auth.email.loginWithCode(email,code,undefined,{embedded:PRIVY_EMBEDDED});
     await finishPrivySignIn(client,session,Object.assign({},profile,{email:email}),"email");
   });
 }
@@ -768,21 +768,40 @@ async function googleSignIn(){
     const result=await client.auth.oauth.generateURL("google",redirectURI);
     const url=result&&result.url;
     if(!url) throw new Error("Privy did not return a Google sign-in link");
+    try{ sessionStorage.setItem("tokay:oauth-pending","google"); }catch(e){}
     location.href=url;
-  }catch(e){ toast("Google sign-in could not start: "+privyErrorText(e)); }
+  }catch(e){ toast("Google sign-in could not start: "+privyErrorText(e),6000); }
+}
+function cleanOAuthParams(){
+  const params=new URLSearchParams(location.search);
+  ["privy_oauth_code","privy_oauth_state","privy_oauth_provider","code","state","error","error_description"].forEach(k=>params.delete(k));
+  const q=params.toString();
+  history.replaceState(null,"",location.pathname+(q?"?"+q:"")+location.hash);
 }
 async function initPrivySession(){
   if(!CONFIG.PRIVY_APP_ID) return;
   const params=new URLSearchParams(location.search);
-  const oauthCode=params.get("code"), oauthState=params.get("state");
+  /* Privy returns privy_oauth_code / privy_oauth_state / privy_oauth_provider
+     (docs.privy.io OAuth flow). Older starter examples used code/state, so
+     accept both — reading only code/state silently dropped the callback. */
+  const oauthCode=params.get("privy_oauth_code")||params.get("code");
+  const oauthState=params.get("privy_oauth_state")||params.get("state");
+  const oauthProvider=params.get("privy_oauth_provider")||"google";
+  const oauthError=params.get("error_description")||params.get("error");
+  let pending=""; try{ pending=sessionStorage.getItem("tokay:oauth-pending")||""; }catch(e){}
+  const isOAuthReturn=!!(oauthCode||oauthState||oauthError||pending);
   try{
+    if(oauthError) throw new Error(oauthError);
     const client=await loadPrivy();
     if(oauthCode&&oauthState){
-      const session=await client.auth.oauth.loginWithCode(oauthCode,oauthState,undefined,undefined,"login-or-sign-up",{embedded:PRIVY_EMBEDDED});
-      history.replaceState(null,"",location.pathname);
+      toast("Finishing Google sign-in…",8000);
+      const session=await client.auth.oauth.loginWithCode(oauthCode,oauthState,oauthProvider,undefined,"login-or-sign-up",{embedded:PRIVY_EMBEDDED});
+      cleanOAuthParams();
+      try{ sessionStorage.removeItem("tokay:oauth-pending"); }catch(e){}
       await finishPrivySignIn(client,session,{},"google");
       return;
     }
+    if(pending&&!oauthCode) throw new Error("Google returned without a sign-in code. Please try again, or continue with email.");
     if(user&&wallet&&(wallet.kind==="imported"||wallet.kind==="connected")) return;
     const result=await client.user.get();
     const privyUser=result&&result.user;
@@ -792,9 +811,11 @@ async function initPrivySession(){
       await finishPrivySignIn(client,{user:privyUser},{},googleAcct&&!emailAcct?"google":"email");
     }
   }catch(e){
-    if(oauthCode&&oauthState){
-      history.replaceState(null,"",location.pathname);
-      toast("Google sign-in did not finish: "+privyErrorText(e));
+    if(isOAuthReturn){
+      cleanOAuthParams();
+      try{ sessionStorage.removeItem("tokay:oauth-pending"); sessionStorage.setItem("tokay:oauth-error",privyErrorText(e)); }catch(err){}
+      if(!(user&&wallet)) renderAuth();
+      toast("Google sign-in did not finish: "+privyErrorText(e),8000);
     }
   }
 }
