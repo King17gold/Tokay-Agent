@@ -310,8 +310,19 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .spinner{width:38px;height:38px;border-radius:50%;border:4px solid #DDEBE2;border-top-color:var(--green);margin:0 auto 12px;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .checkoutcard{margin-top:14px;background:#F3EFE3;border:1.5px solid var(--line);border-radius:20px;padding:18px;text-align:left}
+.addsummary{position:sticky;top:0;z-index:2;margin:10px 0!important;padding:11px 15px!important;border-radius:16px}
+.addsummary small{display:block;line-height:1.3}
+.addsummary .price{font-size:21px;line-height:1.25;margin:1px 0}
+.addsummary .up{display:block;font-size:13px;line-height:1.4}
+.addsheet .optrow{padding:10px 13px;margin-top:8px;border-radius:16px;gap:11px}
+.addsheet .oic{width:40px;height:40px}.addsheet .oic svg{width:20px;height:20px}
+.addsheet label{margin:12px 0 2px}
+.methodcard.disabled{opacity:.55;cursor:not-allowed}
+.bumpbtn{margin-top:7px;background:#fff;border:1.5px solid var(--green);color:#007A38;border-radius:999px;padding:6px 13px;font-weight:900;font-size:12px;cursor:pointer}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.minreason{color:#C0392B;font-size:13px;font-weight:850;text-align:center;margin-bottom:9px;line-height:1.45}
 @media(max-width:480px){.addsheet{max-height:94dvh}.addhead{padding:18px 18px 8px}.addbody{padding:4px 18px 14px}.addfoot{padding:12px 18px calc(16px + env(safe-area-inset-bottom))}}
-.provbadge{display:inline-block;background:var(--green);color:#fff;font-size:11px;font-weight:900;border-radius:999px;padding:2px 8px;margin-left:7px;vertical-align:2px}
+.optrow .provbadge{display:inline-block;background:#007A38;color:#fff;font-size:11px;font-weight:900;border-radius:999px;padding:2px 8px;margin-left:7px;vertical-align:2px}
 .waitline{display:flex;gap:9px;align-items:center;margin-top:12px;font-weight:800;color:#3E5648;font-size:14px}
 .waitdot{width:11px;height:11px;border-radius:50%;background:var(--green);flex:0 0 auto;animation:waitpulse 1.2s ease-in-out infinite}
 @keyframes waitpulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
@@ -2477,9 +2488,9 @@ function tokenSelect(id,selected,onchange){
 let addAmount=10, addMethod="card", addProvider="transak";
 let addPollTimer=null, addBaselineSol=null;
 const ONRAMP_PROVIDERS=[
-  {id:"transak",name:"Transak",min:5,fee:"Card fee usually about 1–3.5%",note:"Recommended · low minimum, card support in Nigeria",badge:"Recommended"},
-  {id:"ramp",name:"Ramp",min:10,fee:"Card fee usually about 1–2.9%",note:"Card, Apple Pay and Google Pay in many countries",badge:""},
-  {id:"moonpay",name:"MoonPay",min:20,fee:"Card fee usually about 1–4.5% (minimum fee applies)",note:"Widely available, but the minimum is higher",badge:""}
+  {id:"transak",name:"Transak",min:5,feeCard:"Card fee usually about 1–3.5%",feeBank:"Bank transfer fee usually lower than card, timing varies",note:"Low minimum, card support in Nigeria",badge:"Recommended",site:"https://transak.com"},
+  {id:"ramp",name:"Ramp",min:10,feeCard:"Card fee usually about 1–2.9%",feeBank:"Bank transfer fee usually lower than card, timing varies",note:"Card, Apple Pay and Google Pay in many countries",badge:"",site:"https://ramp.network"},
+  {id:"moonpay",name:"MoonPay",min:20,feeCard:"Card fee usually about 1–4.5% (minimum fee applies)",feeBank:"Bank transfer fee usually lower than card, timing varies",note:"Widely available, but the minimum is higher",badge:"",site:"https://www.moonpay.com"}
 ];
 function onrampProvider(){ return ONRAMP_PROVIDERS.find(p=>p.id===addProvider)||ONRAMP_PROVIDERS[0]; }
 function addEstSol(){ const sol=tokenBy("SOL"); return sol.price?(addAmount/sol.price):null; }
@@ -2515,31 +2526,44 @@ function setAddAmount(el,amt){
 }
 function addSummaryHtml(){
   const est=addEstSol();
-  return '<div class="chartcard" style="margin:14px 0"><small>YOU ADD</small><div class="price">'+fmtUsd(addAmount)+'</div><span class="up">'+(est!=null?"≈ "+est.toFixed(4)+" SOL before provider fees":"SOL estimate loading…")+'</span></div>';
+  return '<div class="chartcard addsummary"><small>YOU ADD</small><div class="price">'+fmtUsd(addAmount)+'</div><span class="up">'+(est!=null?"≈ "+est.toFixed(4)+" SOL before provider fees":"SOL estimate loading…")+'</span></div>';
 }
-function addStep2(){
+function addStep2(keepScroll){
   stopAddPoll();
   if(!(addAmount>0)){ toast("Enter an amount first."); return; }
+  const prevBody=document.querySelector(".addbody");
+  const prevScroll=keepScroll&&prevBody?prevBody.scrollTop:0;
   const methods=[
     ["card",I.card,"Card","Debit or credit card. Fastest way to buy SOL."],
     ["bank",I.bank,"Bank transfer","Pay from your bank account through the provider."],
     ["receive",I.qr,"Receive from exchange","Send SOL you already own to your address or QR."]
   ];
+  const prov=onrampProvider();
+  const belowSel=addMethod!=="receive"&&addAmount<prov.min;
   const provHtml=addMethod==="receive"?""
     :'<label>Choose provider</label>'
     +ONRAMP_PROVIDERS.map(p=>{
       const below=addAmount<p.min;
-      return '<button class="optrow methodcard'+(addProvider===p.id?" sel":"")+'" onclick="setAddProvider(\''+p.id+'\')"><span class="oic">'+I.card+'</span><span><b>'+p.name+(p.badge?'<span class="provbadge">'+p.badge+'</span>':"")+'</b><span>Minimum $'+p.min+' · '+p.fee+'<br>'+p.note+(below?'<br><b style="color:#C0392B">Your $'+addAmount+' is below the $'+p.min+' minimum.</b>':"")+'</span></span><span class="tick">'+(addProvider===p.id?"✓":"")+'</span></button>';
+      const fee=addMethod==="bank"?p.feeBank:p.feeCard;
+      return '<div class="optrow methodcard'+(addProvider===p.id&&!below?" sel":"")+(below?" disabled":"")+'" role="button" aria-disabled="'+below+'" '+(below?"":'onclick="setAddProvider(\''+p.id+'\')"')+'><span class="oic">'+I.card+'</span><span><b>'+p.name+(p.badge?'<span class="provbadge">'+p.badge+'</span>':"")+'</b><span>Minimum $'+p.min+' · '+fee+'<br>'+p.note+(below?'<br><b style="color:#C0392B">Your $'+addAmount+' is below the $'+p.min+' minimum.</b><br><button class="bumpbtn" onclick="event.stopPropagation();bumpAddAmount('+p.min+',\''+p.id+'\')">Use $'+p.min+' with '+p.name+'</button>':"")+'</span></span><span class="tick">'+(addProvider===p.id&&!below?"✓":"")+'</span></div>';
     }).join("")
-    +'<div class="small" style="text-align:left;margin-top:10px">Fees are typical ranges — the provider shows the exact fee and SOL amount before you pay. Checkout opens inside Tokay; your card is entered only on the provider\'s secure checkout.</div>';
+    +'<div class="small" style="text-align:left;margin-top:8px">Fees are typical ranges — the provider shows the exact fee and SOL amount before you pay. Your card is entered only on the provider\'s secure checkout.</div>';
   openModal(addSheetHtml(2,"How do you want to pay?","Choose a payment method",addSummaryHtml()
     +methods.map(m=>'<button class="optrow methodcard'+(addMethod===m[0]?" sel":"")+'" onclick="setAddMethod(\''+m[0]+'\')"><span class="oic">'+m[1]+'</span><span><b>'+m[2]+'</b><span>'+m[3]+'</span></span><span class="tick">'+(addMethod===m[0]?"✓":"")+'</span></button>').join("")
     +provHtml,
-    '<button class="btn primary block" onclick="addStep3()">Continue</button>'
+    (belowSel?'<div class="minreason">'+prov.name+' minimum is $'+prov.min+'. Use $'+prov.min+' or pick another provider.</div>':"")
+    +'<button class="btn primary block" '+(belowSel?"disabled":"")+' onclick="addStep3()">Continue</button>'
     +'<button class="btn ghost block" onclick="addStep1()">Back</button>'));
+  const body=document.querySelector(".addbody");
+  if(body&&prevScroll) body.scrollTop=prevScroll;
 }
-function setAddMethod(m){ addMethod=m; addStep2(); }
-function setAddProvider(p){ addProvider=p; addStep2(); }
+function setAddMethod(m){ addMethod=m; addStep2(true); }
+function setAddProvider(p){
+  const prov=ONRAMP_PROVIDERS.find(x=>x.id===p);
+  if(prov&&addAmount<prov.min){ toast(prov.name+" minimum is $"+prov.min+"."); return; }
+  addProvider=p; addStep2(true);
+}
+function bumpAddAmount(amt,providerId){ addAmount=amt; if(providerId) addProvider=providerId; addStep2(true); }
 function providerCheckoutUrl(){
   const addr=wallet.address;
   if(addProvider==="transak"){
@@ -2610,6 +2634,18 @@ function mountCheckoutFrame(prov,label,url){
     const spin=$("addFrameSpin"); if(spin) spin.remove();
   });
 }
+function checkoutSetupHtml(prov,label){
+  return addSummaryHtml()
+    +'<div class="checkoutcard"><b>Card checkout is being set up with '+prov.name+'</b>'
+    +'<div class="small" style="text-align:left;margin-top:8px">Partner approval is pending, so '+label+' checkout is not open in Tokay yet. We will not send you to a broken checkout page.</div>'
+    +'<div class="small" style="text-align:left;margin-top:8px"><b>Working ways to add SOL now:</b></div>'
+    +'<button class="btn primary block" style="margin-top:12px" onclick="addReceiveStep()">Receive from exchange (QR)</button>'
+    +'<label>Your Solana address</label><div class="addrbox">'+esc(wallet.address)+'</div>'
+    +'<button class="btn ghost block" onclick="copyText(\''+wallet.address+'\')">Copy address</button>'
+    +'<div class="small" style="text-align:center;margin-top:12px"><a href="'+prov.site+'" target="_blank" rel="noopener">Visit '+prov.name+' website (external)</a></div></div>'
+    +'<div class="waitline"><span class="waitdot"></span><span>Tokay checks your balance every 10 seconds while this is open and updates automatically when your SOL lands.</span></div>'
+    +'<div class="small" style="text-align:center;margin-top:10px"><a href="#" onclick="addPaidRefresh();return false">Check balance now</a></div>';
+}
 async function addStep3(){
   if(addMethod==="receive"){ addReceiveStep(); return; }
   const prov=onrampProvider();
@@ -2620,7 +2656,7 @@ async function addStep3(){
     '<div id="addCheckoutHost">'
     +(configured
       ? addSummaryHtml()+'<div class="framespin" style="position:static;margin-top:12px"><div><div class="spinner"></div><b>Preparing '+prov.name+' secure checkout…</b></div></div>'
-      : checkoutCardHtml(prov,label))
+      : checkoutSetupHtml(prov,label))
     +'</div>',
     '<button class="btn ghost block" onclick="addStep2()">Back</button>'));
   startAddPoll();
@@ -2669,6 +2705,7 @@ function startAddPoll(){
 }
 function stopAddPoll(){ if(addPollTimer){ clearInterval(addPollTimer); addPollTimer=null; } }
 function buyWithCard(){
+  if(!providerKeyConfigured()){ toast("Checkout is being set up — partner approval pending."); return; }
   window.open(providerCheckoutUrl(),"_blank");
   toast("Opening secure checkout in a new tab. Tokay will detect the payment automatically.");
 }
