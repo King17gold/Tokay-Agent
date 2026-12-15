@@ -341,7 +341,12 @@ const CONFIG = {
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9jbG9vYXBkZ3hvcGpmeHhrbWpxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMDA5ODcsImV4cCI6MjExMjg3Njk4N30.EYtdOytiaXI4mhqumQ8aK68CpCAlntDSgNxXDviDXMY",
   COINGECKO_API_KEY: "",
   ONRAMP_URL: "https://www.moonpay.com/buy/sol",
-  SOLANA_RPC: "https://api.mainnet-beta.solana.com"
+  SOLANA_RPC: "https://api.mainnet-beta.solana.com",
+  // Jupiter Swap API v1 (developers.jup.ag). The keyless lite host is used
+  // as a fallback; add a Jupiter API key here for higher rate limits.
+  JUPITER_API_BASE: "https://api.jup.ag/swap/v1",
+  JUPITER_LITE_BASE: "https://lite-api.jup.ag/swap/v1",
+  JUPITER_API_KEY: ""
 };
 const $ = id => document.getElementById(id);
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -489,6 +494,8 @@ function notifications(){
       items.push({id:"act-"+i+"-"+a.title,title:"Payment received",sub:a.title+(a.sub?" · "+a.sub:""),action:"goPage('wallet')"});
     else if(a.kind==="trade")
       items.push({id:"act-"+i+"-"+a.title,title:a.title,sub:a.sub||"",action:"goPage('wallet')"});
+    else if(a.kind==="send"||a.kind==="swap")
+      items.push({id:"act-"+i+"-"+a.title,title:a.title,sub:a.sub||"",action:"goPage('wallet')"});
   });
   if(settings.alerts&&liveData){
     const sol=tokenBy("SOL");
@@ -585,6 +592,355 @@ async function refreshWalletBalances(){
     balance=totalBalance(); renderDynamic();
     if(changed&&user&&(currentPage==="wallet"||currentPage==="home")&&!$("modalRoot").innerHTML) goPage(currentPage);
   }catch(e){ /* keep last known (starts at $0.00) if RPC is unreachable */ }
+}
+
+
+/* ---------- Real signing + broadcast (Send / Swap) ----------
+   Wallet paths:
+   - Privy embedded: @privy-io/js-sdk-core@0.82.1
+     client.embeddedWallet.getSolanaProvider(account, entropyId,
+     entropyIdVerifier).request({method:"signTransaction",
+     params:{transaction:Uint8Array}}) -> {signedTransaction:Uint8Array}
+     (published package types, dist/dts/index.d.mts).
+   - Imported key: in-memory secret only, signed locally, never stored.
+   - Phantom/Solflare: provider.signTransaction(tx), falling back to
+     provider.signAndSendTransaction(tx) when signing alone is unavailable.
+   @solana/web3.js is loaded lazily (pinned) only when a send/swap starts,
+   so first load stays light. Activity is written only after the network
+   confirms the signature. Nothing here fakes success. */
+const SOLANA_WEB3_URL="https://esm.sh/@solana/web3.js@1.98.4";
+const TOKEN_PROGRAM_ID="TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+const TOKEN_2022_PROGRAM_ID="TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+const ATA_PROGRAM_ID="ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+const BASE_FEE_LAMPORTS=5000n;
+let solanaLib=null, solanaLibLoading=null, txInFlight=false;
+async function loadSolana(){
+  if(solanaLib) return solanaLib;
+  if(!solanaLibLoading){
+    solanaLibLoading=import(SOLANA_WEB3_URL).then(m=>{ solanaLib=m; return m; })
+      .catch(e=>{ solanaLibLoading=null; throw new Error("Could not load the Solana signing library. Check your connection and try again."); });
+  }
+  return solanaLibLoading;
+}
+function solanaConnection(web3){ return new web3.Connection(CONFIG.SOLANA_RPC,"confirmed"); }
+/* Exact decimal string -> atomic units (BigInt). No float rounding. */
+function parseUnits(text,decimals){
+  const raw=String(text==null?"":text).trim();
+  if(!/^\d+(\.\d+)?$/.test(raw)) throw new Error("Enter a valid amount.");
+  const parts=raw.split("."), whole=parts[0], frac=parts[1]||"";
+  if(frac.length>decimals) throw new Error("Too many decimal places. This token supports "+decimals+".");
+  return BigInt(whole)*10n**BigInt(decimals)+BigInt((frac+"0".repeat(decimals)).slice(0,decimals)||"0");
+}
+function formatUnits(atomic,decimals){
+  const v=BigInt(atomic), base=10n**BigInt(decimals);
+  const whole=v/base, frac=(v%base).toString().padStart(decimals,"0").replace(/0+$/,"");
+  return whole.toString()+(frac?"."+frac:"");
+}
+function bytesToBase64(bytes){
+  let bin=""; const chunk=0x8000;
+  for(let i=0;i<bytes.length;i+=chunk) bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+chunk));
+  return btoa(bin);
+}
+function base64ToBytes(b64){
+  const bin=atob(String(b64||"")), out=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i);
+  return out;
+}
+function signatureFromSignedBytes(bytes){
+  /* Wire format: compact-u16 signature count, then 64-byte signatures.
+     The fee payer signature is first. */
+  if(!bytes||bytes.length<65||bytes[0]===0||bytes[0]>=128) return "";
+  return base58(bytes.slice(1,65));
+}
+function friendlyTxError(e){
+  const raw=String((e&&(e.message||e.error||e.code))||e||"");
+  const low=raw.toLowerCase();
+  if(/user rejected|rejected the request|request rejected|user denied|denied|cancelled|canceled|4001/.test(low))
+    return "You cancelled the signature. Nothing was sent.";
+  if(/insufficient.*(lamports|sol|funds)|attempt to debit|insufficient funds for rent|insufficient funds for fee/.test(low))
+    return "Not enough SOL to cover the network fee and any account rent. Add a little SOL and try again.";
+  if(/insufficient/.test(low)) return "Not enough balance for this transaction. Nothing was sent.";
+  if(/blockhash not found|block height exceeded|expired/.test(low))
+    return "The transaction expired before it landed. Nothing was sent — please try again.";
+  if(/slippage|0x1771|6001/.test(low))
+    return "The price moved past your 0.5% slippage limit, so the swap did not go through. Try again.";
+  if(/simulation failed|preflight|custom program error/.test(low))
+    return "The network rejected this transaction in simulation, so nothing was sent. "+raw.slice(0,220);
+  if(/failed to fetch|network|rpc|429|502|503|504|timed out|timeout/.test(low))
+    return "Could not reach the Solana network. Check your connection and try again. ("+raw.slice(0,140)+")";
+  return raw||"Something went wrong. Nothing was sent.";
+}
+function setTxPending(btnId,statusId,text){
+  const btn=$(btnId), st=$(statusId);
+  if(btn){ btn.disabled=true; btn.dataset.label=btn.dataset.label||btn.textContent; btn.textContent=text; }
+  if(st) st.textContent=text;
+}
+function clearTxPending(btnId,statusId){
+  const btn=$(btnId), st=$(statusId);
+  if(btn){ btn.disabled=false; if(btn.dataset.label) btn.textContent=btn.dataset.label; }
+  if(st) st.textContent="";
+}
+async function privySolanaProvider(){
+  const client=await loadPrivy();
+  if(!client) throw new Error("Sign-in is not connected yet, so this wallet cannot sign. Import your wallet or connect Phantom/Solflare instead.");
+  const result=await client.user.get();
+  const privyUser=result&&result.user;
+  if(!privyUser) throw new Error("Your sign-in session has ended. Sign in again, then retry.");
+  let account=null;
+  if(privyMod&&typeof privyMod.getUserEmbeddedSolanaWallet==="function"){
+    try{ account=privyMod.getUserEmbeddedSolanaWallet(privyUser); }catch(e){}
+  }
+  if(!account||account.address!==wallet.address){
+    const list=privyUser.linked_accounts||[];
+    account=list.find(a=>a&&a.type==="wallet"&&a.chain_type==="solana"&&a.address===wallet.address)||account;
+  }
+  if(!account||account.address!==wallet.address)
+    throw new Error("This wallet does not match your signed-in account. Sign in again, then retry.");
+  let entropy=null;
+  if(privyMod&&typeof privyMod.getEntropyDetailsFromUser==="function"){
+    try{ entropy=privyMod.getEntropyDetailsFromUser(privyUser,account); }catch(e){}
+  }
+  if(!entropy&&privyMod&&typeof privyMod.getEntropyDetailsFromAccount==="function"){
+    try{ entropy=privyMod.getEntropyDetailsFromAccount(account); }catch(e){}
+  }
+  if(!entropy||!entropy.entropyId)
+    entropy={entropyId:account.address,entropyIdVerifier:"solana-address-verifier"};
+  return client.embeddedWallet.getSolanaProvider(account,entropy.entropyId,entropy.entropyIdVerifier);
+}
+function connectedProvider(){
+  return window.solana||(window.phantom&&window.phantom.solana)||window.solflare||null;
+}
+/* Sign a built transaction. Returns {signedBytes} or, only when a connected
+   wallet offers sign-and-send but not sign, {signature} already broadcast. */
+async function signBuiltTransaction(web3,tx,isVersioned){
+  const kind=wallet&&wallet.kind;
+  if(kind==="imported"){
+    if(!importedSecretKey)
+      throw new Error("Your imported key is only kept for this session. Import your wallet again to sign.");
+    const keypair=web3.Keypair.fromSecretKey(importedSecretKey);
+    if(keypair.publicKey.toBase58()!==wallet.address)
+      throw new Error("The imported key does not match this wallet address.");
+    if(isVersioned) tx.sign([keypair]); else tx.sign(keypair);
+    return {signedBytes:tx.serialize()};
+  }
+  if(kind==="connected"){
+    const provider=connectedProvider();
+    if(!provider) throw new Error("No Solana wallet found in this browser. Open Tokay Agent in Phantom or Solflare, or import your wallet.");
+    let addr=provider.publicKey&&provider.publicKey.toString();
+    if(addr!==wallet.address&&typeof provider.connect==="function"){
+      const resp=await provider.connect();
+      addr=(resp&&resp.publicKey&&resp.publicKey.toString())||(provider.publicKey&&provider.publicKey.toString());
+    }
+    if(addr!==wallet.address)
+      throw new Error("The connected wallet ("+shortAddr(addr||"")+ ") is not this Tokay wallet ("+shortAddr(wallet.address)+"). Switch accounts in your wallet app and try again.");
+    if(typeof provider.signTransaction==="function"){
+      const signed=await provider.signTransaction(tx);
+      if(signed&&typeof signed.serialize==="function") return {signedBytes:signed.serialize()};
+      throw new Error("Your wallet did not return a signed transaction. Nothing was sent.");
+    }
+    if(typeof provider.signAndSendTransaction==="function"){
+      const res=await provider.signAndSendTransaction(tx);
+      const signature=typeof res==="string"?res:(res&&res.signature);
+      if(!signature) throw new Error("Your wallet did not return a transaction signature.");
+      return {signature:signature};
+    }
+    throw new Error("This connected wallet cannot sign transactions here. Import your wallet instead.");
+  }
+  /* Email / Google sign-in: Privy embedded wallet. Serialized bytes are
+     passed so signing does not depend on matching web3.js object versions. */
+  const provider=await privySolanaProvider();
+  const unsigned=isVersioned?tx.serialize():tx.serialize({requireAllSignatures:false,verifySignatures:false});
+  const res=await provider.request({method:"signTransaction",params:{transaction:unsigned}});
+  const signed=res&&res.signedTransaction;
+  if(!signed) throw new Error("Your wallet did not return a signed transaction. Nothing was sent.");
+  return {signedBytes:signed instanceof Uint8Array?signed:new Uint8Array(signed)};
+}
+async function simulateBuilt(web3,conn,tx,isVersioned){
+  let sim;
+  try{
+    sim=isVersioned
+      ? await conn.simulateTransaction(tx,{sigVerify:false,commitment:"confirmed"})
+      : await conn.simulateTransaction(tx);
+  }catch(e){
+    /* A simulation transport failure should not block a valid send; the
+       preflight check on broadcast still protects the user. */
+    return;
+  }
+  const value=sim&&sim.value;
+  if(value&&value.err){
+    const logs=(value.logs||[]).slice(-3).join(" ");
+    throw new Error("Simulation failed: "+JSON.stringify(value.err)+(logs?" "+logs:""));
+  }
+}
+/* Broadcast signed bytes and wait for confirmation. Re-sending the exact
+   same signed transaction is safe (same signature, cannot double-send),
+   so it is rebroadcast while waiting until the blockhash expires. */
+async function broadcastAndConfirm(conn,signedBytes,lastValidBlockHeight,onStatus){
+  const signature=signatureFromSignedBytes(signedBytes);
+  let sent=null, sendError=null;
+  try{
+    sent=await conn.sendRawTransaction(signedBytes,{skipPreflight:false,preflightCommitment:"confirmed",maxRetries:3});
+  }catch(e){ sendError=e; }
+  const sig=sent||signature;
+  if(!sig) throw sendError||new Error("Broadcast failed. Nothing was sent.");
+  if(sendError){
+    /* If the RPC rejected the transaction in preflight and it is not on
+       chain, fail fast with the real reason. Network errors keep polling
+       (and rebroadcasting the same signed bytes) below. */
+    const msg=String(sendError.message||sendError);
+    if(/simulation failed|preflight|insufficient|blockhash not found|custom program error/i.test(msg)){
+      const res=await conn.getSignatureStatuses([sig],{searchTransactionHistory:true}).catch(()=>null);
+      const st=res&&res.value&&res.value[0];
+      if(!st) throw sendError;
+      if(st.err) throw new Error("Transaction failed onchain: "+JSON.stringify(st.err)+".");
+      if(st.confirmationStatus==="confirmed"||st.confirmationStatus==="finalized") return sig;
+    }
+  }
+  if(onStatus) onStatus("Sent. Waiting for confirmation…");
+  const deadline=Date.now()+120000;
+  let lastRebroadcast=Date.now();
+  while(Date.now()<deadline){
+    let status=null;
+    try{
+      const res=await conn.getSignatureStatuses([sig],{searchTransactionHistory:true});
+      status=res&&res.value&&res.value[0];
+    }catch(e){ /* keep waiting; RPC hiccups are common */ }
+    if(status){
+      if(status.err) throw new Error("Transaction failed onchain: "+JSON.stringify(status.err)+". Check View transaction for details.");
+      if(status.confirmationStatus==="confirmed"||status.confirmationStatus==="finalized") return sig;
+    }
+    if(lastValidBlockHeight){
+      try{
+        const height=await conn.getBlockHeight("confirmed");
+        if(height>lastValidBlockHeight){
+          const res=await conn.getSignatureStatuses([sig],{searchTransactionHistory:true}).catch(()=>null);
+          const st=res&&res.value&&res.value[0];
+          if(st&&!st.err&&(st.confirmationStatus==="confirmed"||st.confirmationStatus==="finalized")) return sig;
+          if(st&&st.err) throw new Error("Transaction failed onchain: "+JSON.stringify(st.err)+".");
+          const err=new Error("Blockhash expired before the transaction landed.");
+          err.expired=true; err.signature=sig; throw err;
+        }
+      }catch(e){ if(e&&(e.expired||/failed onchain/.test(e.message))) throw e; }
+    }
+    if(Date.now()-lastRebroadcast>6000){
+      lastRebroadcast=Date.now();
+      conn.sendRawTransaction(signedBytes,{skipPreflight:true,maxRetries:3}).catch(()=>{});
+    }
+    await new Promise(r=>setTimeout(r,1500));
+  }
+  const err=new Error("Still waiting for confirmation. It may land shortly — check View transaction before trying again, so you do not send twice.");
+  err.signature=sig; err.unconfirmed=true; throw err;
+}
+async function waitForSignature(conn,signature,lastValidBlockHeight,onStatus){
+  if(onStatus) onStatus("Sent. Waiting for confirmation…");
+  const deadline=Date.now()+120000;
+  while(Date.now()<deadline){
+    let status=null;
+    try{
+      const res=await conn.getSignatureStatuses([signature],{searchTransactionHistory:true});
+      status=res&&res.value&&res.value[0];
+    }catch(e){}
+    if(status){
+      if(status.err) throw new Error("Transaction failed onchain: "+JSON.stringify(status.err)+".");
+      if(status.confirmationStatus==="confirmed"||status.confirmationStatus==="finalized") return signature;
+    }
+    if(lastValidBlockHeight){
+      const height=await conn.getBlockHeight("confirmed").catch(()=>0);
+      if(height>lastValidBlockHeight){
+        const err=new Error("Blockhash expired before the transaction landed.");
+        err.expired=true; err.signature=signature; throw err;
+      }
+    }
+    await new Promise(r=>setTimeout(r,1500));
+  }
+  const err=new Error("Still waiting for confirmation. Check View transaction before trying again, so you do not send twice.");
+  err.signature=signature; err.unconfirmed=true; throw err;
+}
+/* Sign, broadcast and confirm one built transaction. */
+async function executeBuiltTransaction(web3,conn,tx,isVersioned,lastValidBlockHeight,onStatus){
+  await simulateBuilt(web3,conn,tx,isVersioned);
+  if(onStatus) onStatus("Confirm the signature in your wallet…");
+  const signed=await signBuiltTransaction(web3,tx,isVersioned);
+  if(signed.signature) return waitForSignature(conn,signed.signature,lastValidBlockHeight,onStatus);
+  if(onStatus) onStatus("Sending to Solana…");
+  return broadcastAndConfirm(conn,signed.signedBytes,lastValidBlockHeight,onStatus);
+}
+function recordConfirmedActivity(entry){
+  activity.unshift(Object.assign({sub:"Confirmed · "+new Date().toLocaleTimeString()},entry));
+  saveAll();
+}
+function showTxSuccess(title,detail,signature,pending){
+  const url="https://solscan.io/tx/"+signature;
+  openModal(modalHead(title,pending?"Broadcast to Solana mainnet — not confirmed yet":"Confirmed on Solana mainnet")
+    +'<div class="guardbox">'+esc(detail)+'</div>'
+    +kv("Status",pending?'<span>Waiting for confirmation…</span>':'<span class="green">Confirmed ✓</span>')
+    +kv("Transaction",'<a href="'+url+'" target="_blank" rel="noopener">View transaction ↗</a>')
+    +'<div class="hashbox" style="margin-top:10px">'+esc(signature)+'</div>'
+    +'<button class="btn primary block" onclick="closeModal();if(currentPage===\'wallet\'||currentPage===\'home\')goPage(currentPage)">Done</button>');
+}
+function associatedTokenAddress(web3,owner,mint,tokenProgramId){
+  const ataProgram=new web3.PublicKey(ATA_PROGRAM_ID);
+  return web3.PublicKey.findProgramAddressSync(
+    [owner.toBuffer(),tokenProgramId.toBuffer(),mint.toBuffer()],ataProgram)[0];
+}
+function createAtaIdempotentInstruction(web3,payer,ata,owner,mint,tokenProgramId){
+  return new web3.TransactionInstruction({
+    programId:new web3.PublicKey(ATA_PROGRAM_ID),
+    keys:[
+      {pubkey:payer,isSigner:true,isWritable:true},
+      {pubkey:ata,isSigner:false,isWritable:true},
+      {pubkey:owner,isSigner:false,isWritable:false},
+      {pubkey:mint,isSigner:false,isWritable:false},
+      {pubkey:web3.SystemProgram.programId,isSigner:false,isWritable:false},
+      {pubkey:tokenProgramId,isSigner:false,isWritable:false}
+    ],
+    data:new Uint8Array([1]) /* CreateIdempotent */
+  });
+}
+function transferCheckedInstruction(web3,source,mint,destination,authority,atomic,decimals,tokenProgramId){
+  const data=new Uint8Array(10);
+  data[0]=12; /* TransferChecked */
+  let v=BigInt(atomic);
+  for(let i=0;i<8;i++){ data[1+i]=Number(v&0xffn); v>>=8n; }
+  data[9]=decimals;
+  return new web3.TransactionInstruction({
+    programId:tokenProgramId,
+    keys:[
+      {pubkey:source,isSigner:false,isWritable:true},
+      {pubkey:mint,isSigner:false,isWritable:false},
+      {pubkey:destination,isSigner:false,isWritable:true},
+      {pubkey:authority,isSigner:true,isWritable:false}
+    ],
+    data:data
+  });
+}
+async function jupiterFetch(path,options){
+  const bases=[CONFIG.JUPITER_API_BASE,CONFIG.JUPITER_LITE_BASE].filter(Boolean);
+  let lastError=null;
+  for(const base of bases){
+    try{
+      const headers=Object.assign({},(options&&options.headers)||{});
+      if(CONFIG.JUPITER_API_KEY&&base===CONFIG.JUPITER_API_BASE) headers["x-api-key"]=CONFIG.JUPITER_API_KEY;
+      const r=await fetch(base+path,Object.assign({},options,{headers:headers}));
+      const body=await r.json().catch(()=>null);
+      if(r.ok&&body) return body;
+      lastError=new Error((body&&(body.error||body.message))||("Jupiter returned "+r.status));
+      lastError.status=r.status;
+      /* Only fall back to the lite host when the main host refuses us
+         (auth / rate limit / unavailable), never on a bad request. */
+      if(![401,403,429,500,502,503,504].includes(r.status)) throw lastError;
+    }catch(e){
+      if(e&&e.status&&![401,403,429,500,502,503,504].includes(e.status)) throw e;
+      lastError=e;
+    }
+  }
+  throw lastError||new Error("Jupiter is unreachable right now.");
+}
+async function jupiterQuote(from,to,atomicIn){
+  const q=await jupiterFetch("/quote?inputMint="+from.mint+"&outputMint="+to.mint
+    +"&amount="+atomicIn.toString()+"&slippageBps=50");
+  if(!q||!q.outAmount) throw new Error("Jupiter could not find a route for this swap.");
+  return q;
 }
 
 /* ---------- CoinGecko ---------- */
@@ -1568,12 +1924,13 @@ function planCardHtml(plan){
 function confirmPlan(id){
   const plan=(window._plans||{})[id]; if(!plan) return;
   if(!(balance>0)){ toast("No funds yet. Add funds to get started."); return; }
-  if(settings.confirmTrade && !confirm("Confirm "+plan.side+" "+plan.token+" "+plan.lev+"x, risk "+fmtUsd(plan.riskAmount)+"? You sign in your own wallet.")) return;
-  activity.unshift({kind:"trade",title:(plan.side==="long"?"Long ":"Short ")+plan.token+" "+plan.lev+"x",sub:"Just now · TP "+fmtPrice(plan.tpPrice)+" · SL "+fmtPrice(plan.slPrice),amt:fmtUsd(plan.notional),cls:""});
-  saveAll();
-  addAgent("Trade confirmed: <b>"+plan.side+" "+plan.token+" "+plan.lev+"x</b> at "+fmtPrice(plan.entry)+". TP "+fmtPrice(plan.tpPrice)+", SL "+fmtPrice(plan.slPrice)+". I will alert you when either level hits."
-    +(settings.publishDefault?" Published to Bots under your name.":" Want others to copy you? Publish it from the Bots page."));
-  toast("Position ready — trade confirmed.");
+  /* Leveraged trade execution is not live yet (venue undecided), so this
+     stays an honest plan — no position is opened and nothing is signed. */
+  addAgent("This is your plan, ready to go: <b>"+plan.side+" "+plan.token+" "+plan.lev+"x</b>, entry "+fmtPrice(plan.entry)
+    +", TP "+fmtPrice(plan.tpPrice)+", SL "+fmtPrice(plan.slPrice)+", risk "+fmtUsd(plan.riskAmount)
+    +". Leveraged trading is not live in Tokay Agent yet, so no position was opened and no funds moved. "
+    +"Send and Swap are live in your Wallet.");
+  toast("Trade execution is not live yet — plan saved in chat, nothing was placed.",5000);
 }
 function copyText(text){
   if(navigator.clipboard) navigator.clipboard.writeText(text).then(()=>toast("Copied."));
@@ -1748,7 +2105,7 @@ function viewWallet(){
     +'<div class="val"><b>—</b></div></div>').join("");
   const assets=(knownAssets+unknownAssets)||'<div class="hint" style="padding:14px 0;font-size:15px">No funds yet. Add funds to get started.</div>';
   const acts=activity.length?activity.map(a=>'<div class="actrow"><div class="aic">'+(a.kind==="receive"?I.receive:a.kind==="swap"?I.swap:a.kind==="trade"?I.markets:I.send)+'</div>'
-    +'<div><b>'+esc(a.title)+'</b><span>'+esc(a.sub)+'</span></div><div class="val"><b class="'+a.cls+'">'+esc(a.amt)+'</b></div></div>').join("")
+    +'<div><b>'+esc(a.title)+'</b><span>'+esc(a.sub)+(a.sig?' · <a href="https://solscan.io/tx/'+esc(a.sig)+'" target="_blank" rel="noopener">View transaction ↗</a>':"")+'</span></div><div class="val"><b class="'+a.cls+'">'+esc(a.amt)+'</b></div></div>').join("")
     :'<div class="hint" style="padding:10px 0">No activity yet. Your sends, swaps and payments will show here.</div>';
   return '<div class="toprow"><div><h1>Wallet</h1><div class="topsub">Solana mainnet · '+esc(displayName())+'’s wallet</div></div>'
     +'<span class="verified" style="margin-left:auto;padding:10px 15px;font-size:13px">● Wallet connected</span></div>'
@@ -1824,7 +2181,8 @@ function openSend(prefillAddr){
     +'<div class="hint" id="sendUsd">≈ —</div></div>'
     +'<button class="pill" onclick="sendMax()">MAX</button></div>'
     +'<div style="margin-top:12px">'+kv("Network fee","0.000005 SOL")+kv("Recipient receives",'<span id="sendRecv">0 SOL</span>')+kv("Speed","Under 1 minute")+'</div>'
-    +'<button class="btn primary block" onclick="reviewSend()">Review send</button>');
+    +'<div class="small" id="sendStatus" style="text-align:left"></div>'
+    +'<button class="btn primary block" id="sendBtn" onclick="reviewSend()">Review send</button>');
 }
 
 let sendResolvedProfile=null, sendResolveTimer=null;
@@ -1871,18 +2229,108 @@ function sendAmtChanged(){
   $("sendUsd").textContent="≈ "+(t.price?fmtUsd(amt*t.price):"—");
   $("sendRecv").textContent=amt+" "+t.symbol;
 }
-function sendMax(){ const t=tokenBy($("sendToken").value); $("sendAmt").value=holdings[t.symbol]||0; sendAmtChanged(); }
+function sendMax(){
+  const t=tokenBy($("sendToken").value);
+  let amt=Number(holdings[t.symbol]||0);
+  if(t.symbol==="SOL") amt=Math.max(0,amt-0.000005); /* keep the network fee */
+  $("sendAmt").value=amt?Number(amt.toFixed(t.decimals)):"";
+  sendAmtChanged();
+}
 async function reviewSend(){
-  const t=tokenBy($("sendToken").value), raw=($("sendAddr").value||"").trim(), amt=parseFloat($("sendAmt").value)||0;
-  let recipient;
-  try{ recipient=await resolveSendRecipient(raw); }
-  catch(e){ toast(privyErrorText(e)); return; }
-  if(amt<=0){ toast("Enter an amount."); return; }
-  if(amt>(holdings[t.symbol]||0)){ toast("Not enough "+t.symbol+" in your wallet."); return; }
-  if(settings.confirmSend && !confirm("Send "+amt+" "+t.symbol+" ("+fmtUsd(amt*t.price)+") to "+recipient.label+"\nWallet: "+recipient.address+"?")) return;
-  // Honest guard: onchain signing/broadcast is the next step. Never fake
-  // a sent payment or deduct the balance until a real signature exists.
-  toast("Recipient confirmed: "+recipient.label+" · "+shortAddr(recipient.address)+". Signing and broadcast are not live yet, so nothing was sent.");
+  if(txInFlight){ toast("A transaction is already in progress. Please wait."); return; }
+  const t=tokenBy($("sendToken").value), raw=($("sendAddr").value||"").trim();
+  const amtText=($("sendAmt").value||"").trim();
+  let recipient, atomic;
+  try{
+    if(!t.mint) throw new Error(t.symbol+" cannot be sent on Solana from Tokay Agent yet.");
+    atomic=parseUnits(amtText,t.decimals);
+    if(atomic<=0n) throw new Error("Enter an amount.");
+    recipient=await resolveSendRecipient(raw);
+  }catch(e){ toast(friendlyTxError(e),5000); return; }
+  txInFlight=true;
+  setTxPending("sendBtn","sendStatus","Preparing transaction…");
+  try{
+    const web3=await loadSolana();
+    const conn=solanaConnection(web3);
+    const from=new web3.PublicKey(wallet.address);
+    const to=new web3.PublicKey(recipient.address);
+    const solLamports=BigInt(await conn.getBalance(from,"confirmed"));
+    const tx=new web3.Transaction();
+    let rentLamports=0n, rentNote="", effectiveDecimals=t.decimals;
+    if(t.symbol==="SOL"){
+      if(atomic+BASE_FEE_LAMPORTS>solLamports)
+        throw new Error("Not enough SOL. You need the amount plus 0.000005 SOL for the network fee. Your balance is "+formatUnits(solLamports,9)+" SOL.");
+      const destInfo=await conn.getAccountInfo(to,"confirmed");
+      if(!destInfo){
+        const minRent=BigInt(await conn.getMinimumBalanceForRentExemption(0,"confirmed"));
+        if(atomic<minRent)
+          throw new Error("That wallet is new on Solana, so the first send must be at least "+formatUnits(minRent,9)+" SOL to open the account.");
+      }
+      tx.add(web3.SystemProgram.transfer({fromPubkey:from,toPubkey:to,lamports:Number(atomic)}));
+    }else{
+      const mint=new web3.PublicKey(t.mint);
+      const mintInfo=await conn.getParsedAccountInfo(mint,"confirmed");
+      if(!mintInfo||!mintInfo.value) throw new Error("Could not read the "+t.symbol+" token on Solana. Try again.");
+      const tokenProgramId=mintInfo.value.owner;
+      if(tokenProgramId.toBase58()!==TOKEN_PROGRAM_ID&&tokenProgramId.toBase58()!==TOKEN_2022_PROGRAM_ID)
+        throw new Error(t.symbol+" is not a standard Solana token, so Tokay cannot send it yet.");
+      const mintDecimals=mintInfo.value.data&&mintInfo.value.data.parsed&&mintInfo.value.data.parsed.info
+        ? mintInfo.value.data.parsed.info.decimals : t.decimals;
+      if(mintDecimals!==t.decimals){ atomic=parseUnits(amtText,mintDecimals); effectiveDecimals=mintDecimals; }
+      const destAta=associatedTokenAddress(web3,to,mint,tokenProgramId);
+      /* Source may be the ATA or any other token account the user owns
+         for this mint — pick the largest so imported wallets work too. */
+      let sourceAccount=associatedTokenAddress(web3,from,mint,tokenProgramId), sourceBalance=0n;
+      try{
+        const owned=await conn.getTokenAccountsByOwner(from,{mint:mint},{encoding:"jsonParsed",commitment:"confirmed"});
+        ((owned&&owned.value)||[]).forEach(acc=>{
+          const info=acc&&acc.account&&acc.account.data&&acc.account.data.parsed&&acc.account.data.parsed.info;
+          const amt=info&&info.tokenAmount?BigInt(info.tokenAmount.amount||"0"):0n;
+          if(amt>sourceBalance){ sourceBalance=amt; sourceAccount=acc.pubkey; }
+        });
+      }catch(e){ /* balance stays 0 and the check below reports honestly */ }
+      if(atomic>sourceBalance)
+        throw new Error("Not enough "+t.symbol+". Your balance is "+formatUnits(sourceBalance,mintDecimals)+" "+t.symbol+".");
+      const destInfo=await conn.getAccountInfo(destAta,"confirmed");
+      if(!destInfo){
+        rentLamports=BigInt(await conn.getMinimumBalanceForRentExemption(165,"confirmed"));
+        rentNote=" The recipient has no "+t.symbol+" account yet, so "+formatUnits(rentLamports,9)+" SOL rent is included to open one.";
+        tx.add(createAtaIdempotentInstruction(web3,from,destAta,to,mint,tokenProgramId));
+      }
+      if(solLamports<BASE_FEE_LAMPORTS+rentLamports)
+        throw new Error("You need SOL for the network fee"+(rentLamports?" and account rent":"")+". You have "+formatUnits(solLamports,9)+" SOL — add a little SOL first.");
+      tx.add(transferCheckedInstruction(web3,sourceAccount,mint,destAta,from,atomic,mintDecimals,tokenProgramId));
+    }
+    const latest=await conn.getLatestBlockhash("confirmed");
+    tx.feePayer=from;
+    tx.recentBlockhash=latest.blockhash;
+    const amtLabel=formatUnits(atomic,t.symbol==="SOL"?9:effectiveDecimals);
+    let feeLamports=BASE_FEE_LAMPORTS;
+    try{
+      const feeRes=await conn.getFeeForMessage(tx.compileMessage(),"confirmed");
+      if(feeRes&&feeRes.value!=null) feeLamports=BigInt(feeRes.value);
+    }catch(e){ /* fall back to the base fee estimate */ }
+    if(t.symbol==="SOL"&&atomic+feeLamports>solLamports)
+      throw new Error("Not enough SOL for the amount plus the network fee ("+formatUnits(feeLamports,9)+" SOL). Your balance is "+formatUnits(solLamports,9)+" SOL.");
+    if(t.symbol!=="SOL"&&solLamports<feeLamports+rentLamports)
+      throw new Error("You need "+formatUnits(feeLamports+rentLamports,9)+" SOL for the network fee"+(rentLamports?" and account rent":"")+". You have "+formatUnits(solLamports,9)+" SOL — add a little SOL first.");
+    if(settings.confirmSend&&!confirm("Send "+amtLabel+" "+t.symbol+" to "+recipient.label+"\nWallet: "+recipient.address+"\nNetwork fee: "+formatUnits(feeLamports,9)+" SOL."+rentNote)) return;
+    const signature=await executeBuiltTransaction(web3,conn,tx,false,latest.lastValidBlockHeight,
+      text=>setTxPending("sendBtn","sendStatus",text));
+    recordConfirmedActivity({kind:"send",
+      title:"Sent "+amtLabel+" "+t.symbol+" to "+recipient.label,
+      amt:"-"+amtLabel+" "+t.symbol,cls:"red",sig:signature});
+    refreshWalletBalances();
+    showTxSuccess("Send complete","Sent "+amtLabel+" "+t.symbol+" to "+recipient.label+" ("+shortAddr(recipient.address)+").",signature);
+  }catch(e){
+    if(e&&e.signature&&(e.unconfirmed||e.expired)){
+      toast(e.message,9000);
+      showTxSuccess("Send submitted","Your send was broadcast but confirmation is taking longer than usual. Check the transaction before sending again.",e.signature,true);
+    }else toast(friendlyTxError(e),7000);
+  }finally{
+    txInFlight=false;
+    clearTxPending("sendBtn","sendStatus");
+  }
 }
 function openReceive(){
   openModal('<div style="text-align:center">'+modalHead("Receive","Scan or copy your Solana address")
@@ -1908,39 +2356,145 @@ function openSwap(){
     +'<span style="margin-left:auto">'+tokenSelect("swapToSel",swapTo,"swapChanged()")+'</span></div>'
     +'<div class="hint" id="swapOutUsd"></div></div>'
     +'<div id="swapMeta" style="margin-top:12px"></div>'
-    +'<button class="btn primary block" onclick="reviewSwap()">Review swap</button>');
+    +'<div class="small" id="swapStatus" style="text-align:left"></div>'
+    +'<button class="btn primary block" id="swapBtn" onclick="reviewSwap()">Review swap</button>');
   swapChanged();
 }
 function swapChanged(){ swapFrom=$("swapFromSel").value; swapTo=$("swapToSel").value; swapQuote(); }
 function flipSwap(){ const a=swapFrom; swapFrom=swapTo; swapTo=a; openSwap(); }
+let swapQuoteSeq=0, lastSwapQuote=null;
 async function swapQuote(){
-  const from=tokenBy(swapFrom),to=tokenBy(swapTo),amt=parseFloat(($("swapAmt")||{}).value)||0;
-  $("swapFromBal").textContent="Balance "+Number(holdings[from.symbol]||0).toLocaleString()+" "+from.symbol+" · ≈ "+fmtUsd(amt*from.price);
-  let out=amt*from.price/to.price, impact=0.04, route="Computed from live CoinGecko prices";
-  if(from.mint&&to.mint&&amt>0){
-    try{
-      const lamports=Math.round(amt*Math.pow(10,from.decimals));
-      const r=await fetch("https://quote-api.jup.ag/v6/quote?inputMint="+from.mint+"&outputMint="+to.mint+"&amount="+lamports+"&slippageBps=50");
-      if(r.ok){ const j=await r.json();
-        if(j&&j.outAmount){ out=Number(j.outAmount)/Math.pow(10,to.decimals); impact=Number(j.priceImpactPct||0)*100; route="Jupiter best route"; } }
-    }catch(e){}
+  const seq=++swapQuoteSeq;
+  const from=tokenBy(swapFrom),to=tokenBy(swapTo);
+  const amtText=(($("swapAmt")||{}).value||"").trim();
+  const balEl=$("swapFromBal");
+  if(balEl) balEl.textContent="Balance "+Number(holdings[from.symbol]||0).toLocaleString()+" "+from.symbol;
+  const outEl=$("swapOut"), usdEl=$("swapOutUsd"), metaEl=$("swapMeta");
+  lastSwapQuote=null; window._swapOut=0;
+  if(from.symbol===to.symbol){
+    if(outEl) outEl.textContent="—";
+    if(metaEl) metaEl.innerHTML='<div class="guardbox">Choose two different tokens to swap.</div>';
+    return;
   }
-  const outEl=$("swapOut"); if(!outEl) return;
-  outEl.textContent=out?Number(out.toPrecision(6)).toLocaleString():"0";
-  $("swapOutUsd").textContent="≈ "+fmtUsd(out*to.price)+" after fees";
-  $("swapMeta").innerHTML=kv("Rate","1 "+to.symbol+" = "+fmtPrice(to.price))+kv("Price impact",impact.toFixed(2)+"%")
-    +kv("Slippage","0.5%")+kv("Route",route)+kv("Network fee","0.000005 SOL");
-  window._swapOut=out;
+  if(!from.mint||!to.mint){
+    if(outEl) outEl.textContent="—";
+    if(metaEl) metaEl.innerHTML='<div class="guardbox">'+esc(!from.mint?from.symbol:to.symbol)+' cannot be swapped on Solana from Tokay Agent yet.</div>';
+    return;
+  }
+  let atomicIn;
+  try{ atomicIn=parseUnits(amtText||"0",from.decimals); }
+  catch(e){
+    if(outEl) outEl.textContent="—";
+    if(metaEl) metaEl.innerHTML='<div class="guardbox">'+esc(friendlyTxError(e))+'</div>';
+    return;
+  }
+  if(atomicIn<=0n){
+    if(outEl) outEl.textContent="—";
+    if(usdEl) usdEl.textContent="";
+    if(metaEl) metaEl.innerHTML="";
+    return;
+  }
+  if(outEl) outEl.textContent="…";
+  try{
+    const quote=await jupiterQuote(from,to,atomicIn);
+    if(seq!==swapQuoteSeq||!$("swapOut")) return; /* a newer quote won */
+    const out=Number(quote.outAmount)/Math.pow(10,to.decimals);
+    const minOut=formatUnits(BigInt(quote.otherAmountThreshold||quote.outAmount),to.decimals);
+    lastSwapQuote={quote:quote,from:from.symbol,to:to.symbol,atomicIn:atomicIn.toString()};
+    window._swapOut=out;
+    $("swapOut").textContent=formatUnits(BigInt(quote.outAmount),to.decimals);
+    if(usdEl) usdEl.textContent=to.price?"≈ "+fmtUsd(out*to.price):"";
+    if(metaEl) metaEl.innerHTML=kv("Minimum received",minOut+" "+to.symbol)
+      +kv("Price impact",(Number(quote.priceImpactPct||0)*100).toFixed(2)+"%")
+      +kv("Slippage","0.5%")+kv("Route","Jupiter best route")
+      +kv("Network fee","Paid in SOL");
+  }catch(e){
+    if(seq!==swapQuoteSeq||!$("swapOut")) return;
+    $("swapOut").textContent="—";
+    if(usdEl) usdEl.textContent="";
+    if(metaEl) metaEl.innerHTML='<div class="guardbox">Could not get a Jupiter quote. '+esc(friendlyTxError(e))+'</div>';
+  }
 }
-function reviewSwap(){
-  const from=tokenBy(swapFrom),to=tokenBy(swapTo),amt=parseFloat($("swapAmt").value)||0,out=window._swapOut||0;
-  if(amt<=0||out<=0){ toast("Enter an amount to swap."); return; }
-  if(amt>(holdings[from.symbol]||0)){ toast("Not enough "+from.symbol+" in your wallet."); return; }
-  if(settings.confirmSend && !confirm("Swap "+amt+" "+from.symbol+" for about "+Number(out.toPrecision(6))+" "+to.symbol+"?")) return;
-  holdings[from.symbol]-=amt; holdings[to.symbol]=(holdings[to.symbol]||0)+out;
-  activity.unshift({kind:"swap",title:"Swapped "+from.symbol+" → "+to.symbol,sub:"Just now",amt:fmtUsd(amt*from.price),cls:""});
-  saveAll(); closeModal(); toast("Swap complete.");
-  if(currentPage==="wallet") goPage("wallet");
+async function reviewSwap(){
+  if(txInFlight){ toast("A transaction is already in progress. Please wait."); return; }
+  const from=tokenBy(swapFrom),to=tokenBy(swapTo);
+  const amtText=(($("swapAmt")||{}).value||"").trim();
+  let atomicIn;
+  try{
+    if(from.symbol===to.symbol) throw new Error("Choose two different tokens to swap.");
+    if(!from.mint||!to.mint) throw new Error("That token cannot be swapped on Solana from Tokay Agent yet.");
+    atomicIn=parseUnits(amtText,from.decimals);
+    if(atomicIn<=0n) throw new Error("Enter an amount to swap.");
+  }catch(e){ toast(friendlyTxError(e),5000); return; }
+  txInFlight=true;
+  setTxPending("swapBtn","swapStatus","Getting a fresh Jupiter quote…");
+  try{
+    const web3=await loadSolana();
+    const conn=solanaConnection(web3);
+    const owner=new web3.PublicKey(wallet.address);
+    const solLamports=BigInt(await conn.getBalance(owner,"confirmed"));
+    /* Keep SOL aside for the network + priority fee and any token-account
+       rent Jupiter needs to open for the token you receive. */
+    let feeBuffer=2000000n; /* 0.002 SOL */
+    if(to.symbol!=="SOL"){
+      try{
+        const outMint=new web3.PublicKey(to.mint);
+        const outMintInfo=await conn.getParsedAccountInfo(outMint,"confirmed");
+        if(outMintInfo&&outMintInfo.value){
+          const outAta=associatedTokenAddress(web3,owner,outMint,outMintInfo.value.owner);
+          if(!(await conn.getAccountInfo(outAta,"confirmed")))
+            feeBuffer+=BigInt(await conn.getMinimumBalanceForRentExemption(165,"confirmed"));
+        }
+      }catch(e){ /* simulation still protects the swap */ }
+    }
+    if(from.symbol==="SOL"){
+      if(atomicIn+feeBuffer>solLamports)
+        throw new Error("Leave at least "+formatUnits(feeBuffer,9)+" SOL for network fees and account rent. Your balance is "+formatUnits(solLamports,9)+" SOL — reduce the amount.");
+    }else if(solLamports<feeBuffer){
+      throw new Error("You need a little SOL (about "+formatUnits(feeBuffer,9)+" SOL) for network fees and account rent. You have "+formatUnits(solLamports,9)+" SOL — add SOL first.");
+    }
+    if(from.symbol!=="SOL"){
+      const mint=new web3.PublicKey(from.mint);
+      const mintInfo=await conn.getParsedAccountInfo(mint,"confirmed");
+      if(!mintInfo||!mintInfo.value) throw new Error("Could not read the "+from.symbol+" token on Solana. Try again.");
+      const ata=associatedTokenAddress(web3,owner,mint,mintInfo.value.owner);
+      let bal=0n;
+      try{ bal=BigInt((await conn.getTokenAccountBalance(ata,"confirmed")).value.amount); }catch(e){ bal=0n; }
+      if(atomicIn>bal)
+        throw new Error("Not enough "+from.symbol+". Your balance is "+formatUnits(bal,from.decimals)+" "+from.symbol+".");
+    }
+    const quote=await jupiterQuote(from,to,atomicIn);
+    const outLabel=formatUnits(BigInt(quote.outAmount),to.decimals);
+    const minLabel=formatUnits(BigInt(quote.otherAmountThreshold||quote.outAmount),to.decimals);
+    if(settings.confirmSend&&!confirm("Swap "+formatUnits(atomicIn,from.decimals)+" "+from.symbol
+      +" for about "+outLabel+" "+to.symbol+"?\nMinimum received: "+minLabel+" "+to.symbol+" (0.5% slippage). Network fee paid in SOL.")) return;
+    setTxPending("swapBtn","swapStatus","Building your swap transaction…");
+    const built=await jupiterFetch("/swap",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({quoteResponse:quote,userPublicKey:wallet.address,
+        wrapAndUnwrapSol:true,dynamicComputeUnitLimit:true,
+        prioritizationFeeLamports:{priorityLevelWithMaxLamports:{priorityLevel:"high",maxLamports:1000000}}})});
+    if(!built||!built.swapTransaction) throw new Error("Jupiter could not build this swap. Try again.");
+    const tx=web3.VersionedTransaction.deserialize(base64ToBytes(built.swapTransaction));
+    const payer=tx.message.staticAccountKeys&&tx.message.staticAccountKeys[0];
+    if(!payer||payer.toBase58()!==wallet.address)
+      throw new Error("Jupiter built this swap for a different wallet, so Tokay stopped it. Nothing was sent.");
+    const signature=await executeBuiltTransaction(web3,conn,tx,true,built.lastValidBlockHeight||null,
+      text=>setTxPending("swapBtn","swapStatus",text));
+    recordConfirmedActivity({kind:"swap",
+      title:"Swapped "+formatUnits(atomicIn,from.decimals)+" "+from.symbol+" → "+to.symbol,
+      amt:"+"+outLabel+" "+to.symbol,cls:"green",sig:signature});
+    refreshWalletBalances();
+    showTxSuccess("Swap complete","Swapped "+formatUnits(atomicIn,from.decimals)+" "+from.symbol
+      +" for about "+outLabel+" "+to.symbol+" via Jupiter.",signature);
+  }catch(e){
+    if(e&&e.signature&&(e.unconfirmed||e.expired)){
+      toast(e.message,9000);
+      showTxSuccess("Swap submitted","Your swap was broadcast but confirmation is taking longer than usual. Check the transaction before swapping again.",e.signature,true);
+    }else toast(friendlyTxError(e),7000);
+  }finally{
+    txInFlight=false;
+    clearTxPending("swapBtn","swapStatus");
+  }
 }
 let scanStream=null;
 function openScan(){
@@ -2117,13 +2671,16 @@ function tradePreview(){
 function confirmTradePopup(){
   if(!(balance>0)){ toast("No funds yet. Add funds to get started."); return; }
   const plan=currentPlan();
-  const publish=$("publishSwitch")&&$("publishSwitch").classList.contains("on");
-  if(settings.confirmTrade && !confirm("Confirm "+plan.side+" "+plan.token+" "+plan.lev+"x, risk "+fmtUsd(plan.riskAmount)+"?")) return;
-  activity.unshift({kind:"trade",title:(plan.side==="long"?"Long ":"Short ")+plan.token+" "+plan.lev+"x",sub:"Just now · TP "+fmtPrice(plan.tpPrice)+" · SL "+fmtPrice(plan.slPrice),amt:fmtUsd(plan.notional),cls:""});
-  saveAll(); closeModal();
-  toast("Position ready — "+plan.side+" "+plan.token+" "+plan.lev+"x confirmed."+(publish?" Published to Bots.":""));
+  /* Leveraged trade execution is not live yet (venue undecided). Keep the
+     plan and risk guard, but never claim a position was opened. */
+  openModal(modalHead("Trade plan ready","")
+    +'<div class="guardbox"><b>'+(plan.side==="long"?"Long ":"Short ")+esc(plan.token)+" "+plan.lev+'x</b> · entry '+fmtPrice(plan.entry)
+    +' · TP '+fmtPrice(plan.tpPrice)+' · SL '+fmtPrice(plan.slPrice)
+    +'<br>Risk '+fmtUsd(plan.riskAmount)+' · margin '+fmtUsd(plan.margin)+' · position '+fmtUsd(plan.notional)+'</div>'
+    +'<div class="small" style="text-align:left">Leveraged trading is not live in Tokay Agent yet, so no position was opened and no funds moved. Send and Swap are live in your Wallet.</div>'
+    +'<button class="btn primary block" onclick="closeModal();openSwap()">Swap instead</button>'
+    +'<button class="btn ghost block" onclick="closeModal()">Back</button>');
 }
-
 /* ---------- Settings ---------- */
 function setRow(label,sub,control){
   return '<div class="setrow"><div>'+label+(sub?'<span>'+sub+'</span>':"")+'</div>'+control+'</div>';

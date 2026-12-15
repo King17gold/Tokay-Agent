@@ -68,30 +68,39 @@ python3 -m http.server 8000
   paid Analyst-plan API; without a key (or if the key lacks access) the
   card says so plainly and shows no invented numbers. Wallet balances
   always come from Solana RPC, never from this API.
-- **Privy (email login + embedded Solana wallet)** — integration-ready.
-  Create an app at privy.io and put its app ID in `CONFIG.PRIVY_APP_ID`.
-  Until then the email/code flow runs as a local session and generates a
-  local wallet address so the full product can be tried end to end.
-  Real email delivery and embedded-wallet signing switch on with the
-  Privy app ID; they are not live without it.
-- **Connect wallet** — uses an injected Solana wallet (Phantom) on web
-  when present.
-- **Jupiter** — swap quotes from the public Jupiter quote API, with a
-  computed-rate fallback.
+- **Privy (email/Google login + embedded Solana wallet)** — live.
+  `CONFIG.PRIVY_APP_ID` is set; email 6-digit codes, Google OAuth,
+  session restore and embedded Solana wallet creation work on the live
+  site. Import wallet derives the address locally and keeps the key in
+  memory only — never stored, never sent.
+- **Supabase (profile sync + payment IDs)** — live. Profiles (name,
+  payment ID `@username`, nickname, bio, X handle, settings) sync
+  through a Privy-verified Edge Function (`supabase/` in this repo);
+  public reads resolve a payment ID to name + wallet in Send before
+  the user confirms. Schema and function source are in `supabase/`.
+- **Connect wallet** — uses an injected Solana wallet (Phantom/Solflare)
+  on web when present.
+- **Send / Swap signing** — real SOL + listed SPL token transfers and
+  Jupiter Swap (`api.jup.ag/swap/v1`, lite host fallback) sign and
+  broadcast across Privy embedded, imported key and Phantom/Solflare.
+  Activity and notifications record only confirmed signatures, with
+  Solscan links. Leveraged Trade execution is not live yet; the app
+  saves the risk-checked plan and says so plainly.
 - **OwoMint / Solana Pay** — payment links build a real `solana:` URL
   (recipient, amount, reference, label, memo) and render it as a QR code.
 - **Card on-ramp** — Add funds links out to a licensed provider
   (`CONFIG.ONRAMP_URL`). Card checkout needs that provider account
   approved; Tokay Agent never touches card details.
 
-## What Favour needs to supply
+## What is left before submission
 
-1. **Privy app ID** (free at privy.io) — turns on real email codes and
-   embedded Solana wallets.
-2. **CoinGecko API key** (optional) — higher rate limits.
-3. **GitHub account/repo** — to publish this folder.
-4. **Superteam Earn account** — to submit before
+1. **Push + tiny live test** of the Send/Swap signing build with a
+   funded wallet (small SOL send first), confirming Solscan links.
+2. **Demo video** under 3 minutes.
+3. **Superteam Earn submission** in the AI Agents track before
    **2026-12-15 23:59 UTC**.
+4. Optional: a free CoinGecko Demo API key for higher rate limits
+   (the paid Wallet API is not required).
 
 ## Track fit — AI Agents
 
