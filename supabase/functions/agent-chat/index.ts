@@ -2,7 +2,7 @@
 //
 // The real brain behind Tokay Chat. Verifies the caller's Privy access
 // token (ES256 JWT, same as profile-sync), then calls Gemini
-// (gemini-2.5-flash) with a plain-English Tokay personality, the
+// (gemini-3.5-flash-lite) with a plain-English Tokay personality, the
 // conversation history, and tool declarations. CoinGecko / GeckoTerminal
 // tools run server-side here; create_payment_link and trade_plan return
 // "actions" the app renders with its existing card builders (the app
@@ -21,7 +21,7 @@ import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
 const PRIVY_APP_ID = Deno.env.get("PRIVY_APP_ID") ??
   "cmxo5sip1000i0glahuhojwnq";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
-const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-2.5-flash";
+const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-3.5-flash-lite";
 const COINGECKO_API_KEY = Deno.env.get("COINGECKO_API_KEY") ?? "";
 
 const jwks = createRemoteJWKSet(
