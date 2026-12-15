@@ -22,6 +22,8 @@ const PRIVY_APP_ID = Deno.env.get("PRIVY_APP_ID") ??
   "cmxo5sip1000i0glahuhojwnq";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-3.5-flash-lite";
+const GEMINI_FALLBACK_MODEL = Deno.env.get("GEMINI_FALLBACK_MODEL") ??
+  "gemini-3.6-flash";
 const COINGECKO_API_KEY = Deno.env.get("COINGECKO_API_KEY") ?? "";
 
 const jwks = createRemoteJWKSet(
@@ -592,32 +594,59 @@ Deno.serve(async (req: Request) => {
   contents.push({ role: "user", parts: userParts });
 
   const actions: Action[] = [];
-  const url =
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+
+  // Resilient Gemini call: on 429/500/503 retry once after 1.5s, then
+  // try the fallback model. Only give up (502) if every attempt fails.
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  async function callGemini(): Promise<Response> {
+    const models = GEMINI_FALLBACK_MODEL &&
+        GEMINI_FALLBACK_MODEL !== GEMINI_MODEL
+      ? [GEMINI_MODEL, GEMINI_FALLBACK_MODEL]
+      : [GEMINI_MODEL];
+    let last: Response | null = null;
+    for (const model of models) {
+      const url =
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let resp: Response;
+        try {
+          resp = await fetch(url, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": GEMINI_API_KEY,
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt(ctx) }] },
+              contents,
+              tools: TOOLS,
+              generationConfig: { temperature: 0.7, maxOutputTokens: 900 },
+            }),
+          });
+        } catch (e) {
+          console.error("Gemini fetch failed", model, String(e).slice(0, 200));
+          if (attempt === 0) {
+            await sleep(1500);
+            continue;
+          }
+          break; // try fallback model
+        }
+        if (resp.ok) return resp;
+        last = resp;
+        const retryable = [429, 500, 503].includes(resp.status);
+        console.error("Gemini error", model, resp.status,
+          (await resp.clone().text().catch(() => "")).slice(0, 300));
+        if (!retryable) break; // e.g. 404 retired model: try fallback model
+        if (attempt === 0) await sleep(1500);
+      }
+    }
+    return last ?? new Response(null, { status: 502 });
+  }
 
   // 3) Tool loop: max 3 rounds of function calls, then a final answer.
   for (let round = 0; round < 4; round++) {
-    let resp: Response;
-    try {
-      resp = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": GEMINI_API_KEY,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt(ctx) }] },
-          contents,
-          tools: TOOLS,
-          generationConfig: { temperature: 0.7, maxOutputTokens: 900 },
-        }),
-      });
-    } catch (_e) {
-      return json(req, 502, { error: "agent_unreachable" });
-    }
+    const resp = await callGemini();
     if (!resp.ok) {
-      const detail = await resp.text().catch(() => "");
-      console.error("Gemini error", resp.status, detail.slice(0, 300));
       return json(req, 502, {
         error: resp.status === 429 ? "agent_rate_limited" : "agent_error",
       });

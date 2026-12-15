@@ -2001,6 +2001,7 @@ let pendingAttachment=null, lastChatPlan=null, chatScrollBottomPending=false;
    Plain-text turns only; cards are re-rendered from actions, not stored. */
 let chatHistory=store.get("chatHistory",[])||[];
 let agentFallbackNoted=false;
+let agentBrainOk=!!store.get("agentBrainOk",false);
 function viewChat(){
   return '<div class="chathead"><div class="onlinewrap">'+logoMark()+'<span class="onlinedot"></span></div>'
     +'<div style="flex:1"><b style="font-size:17px">Tokay Agent</b><div style="color:var(--deep);font-weight:800;font-size:12px">● Online · <span data-live>prices may be delayed</span></div></div>'
@@ -2153,7 +2154,9 @@ async function sendChat(preset){
          then the local intents below keep Chat useful. */
       if(!agentFallbackNoted){
         agentFallbackNoted=true;
-        addAgent("<i>Quick note: my full AI brain is not connected yet, so I am answering with my built-in skills for now.</i>");
+        addAgent(agentBrainOk
+          ? "<i>My brain hit a busy moment, answering with built-in skills this once.</i>"
+          : "<i>Quick note: my full AI brain is not connected yet, so I am answering with my built-in skills for now.</i>");
       }
       if(attachment&&!text){
         addAgent("Image attached. <b>Reading chart images needs the AI brain</b> — tell me the token and timeframe in words and I will pull the live CoinGecko chart and explain it.");
@@ -2250,6 +2253,7 @@ async function geminiReply(text,attachment){
     data=await r.json().catch(()=>null);
     if(!r.ok||!data||!data.text) return false;
   }catch(e){ return false; }
+  agentBrainOk=true; agentFallbackNoted=false; store.set("agentBrainOk",true);
   addAgent(agentTextHtml(data.text));
   for(const a of (Array.isArray(data.actions)?data.actions:[])){
     try{ await renderAgentAction(a); }catch(e){ /* card failed; text already answered */ }
