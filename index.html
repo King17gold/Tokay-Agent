@@ -132,8 +132,9 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .balgrid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:start}
 .balleft{min-width:0}.balright{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
 .netpill{background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:999px;padding:5px 11px;font-size:11px;font-weight:900;white-space:nowrap;line-height:1.2}
-.baltools{display:flex;gap:8px;align-items:center;justify-content:flex-end}
-.baltools button{display:inline-flex;gap:5px;align-items:center;background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 10px;font-weight:850;font-size:11px;cursor:pointer;white-space:nowrap}
+.balrow{display:flex;align-items:center;gap:10px}
+.baltools{display:flex;flex-direction:column;gap:7px;align-items:stretch;justify-content:center}
+.baltools button{display:inline-flex;gap:5px;align-items:center;justify-content:center;background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 10px;font-weight:850;font-size:11px;cursor:pointer;white-space:nowrap}
 .baltools svg{width:15px;height:15px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
 .balancecard small{color:#D8F5E4;font-weight:850}.balancecard .amt{font-size:38px;font-weight:900;letter-spacing:-.6px;margin:4px 0}
 .balancecard p{margin:0;color:#D8F5E4;font-weight:750;font-size:13px}
@@ -415,7 +416,7 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
  .main,.page,.quick,.qaction,.panel,.balancecard,.darkchart,.banner{touch-action:pan-y}
  .quick{grid-template-columns:repeat(4,1fr);gap:8px}.qaction{font-size:11px;padding:12px 4px}.qcircle,.qcircle svg{max-width:100%}.qcircle{width:44px;height:44px}
  .balancecard{padding:18px 16px}.balancecard .amt{font-size:30px}.addcircle{width:56px;height:56px}.addcircle svg{width:30px;height:30px}
- .balgrid{gap:8px 10px}.baltools button{padding:6px 8px;font-size:10px}.netpill{font-size:10px;padding:5px 9px}
+ .balgrid{gap:8px 10px}.balrow{gap:8px}.baltools{gap:6px}.baltools button{padding:5px 8px;font-size:10px}.netpill{font-size:10px;padding:5px 9px}
  .bubble,.incard{max-width:92%}.incard{margin-left:0}
  .feedstrip{white-space:normal;border-radius:18px;line-height:1.5}
  .pubbtns .btn{flex:1;min-width:0;padding:12px 8px;font-size:14px}
@@ -2492,10 +2493,10 @@ function viewHome(){
     +'<div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(totalBalance()))+'</div>'
     +'<p class="balnote plain" data-balance-note="home">'+balanceNoteText(true)+'</p></div>'
     +'<div class="balright"><span class="netpill">Solana mainnet</span>'
-    +'<button class="addfunds" onclick="event.stopPropagation();openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button>'
-    +'<div class="baltools"><button data-hide-toggle onclick="toggleBalanceHidden(event)" aria-label="'+(balanceHidden?"Show balance":"Hide balance")+'">'
+    +'<div class="balrow"><div class="baltools"><button data-hide-toggle onclick="toggleBalanceHidden(event)" aria-label="'+(balanceHidden?"Show balance":"Hide balance")+'">'
     +(balanceHidden?I.eye:I.eyeoff)+(balanceHidden?"Show":"Hide")+'</button>'
     +'<button onclick="event.stopPropagation();copyText(\''+wallet.address+'\')" aria-label="Copy wallet address">'+I.copy+'Copy</button></div>'
+    +'<button class="addfunds" onclick="event.stopPropagation();openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button></div>'
     +'</div></div></div>'
     +'<div class="homegrid"><div class="darkchart rise1 tappable" onclick="goPage(\'markets\');openTrade(\'SOL\')" role="button" aria-label="Trade SOL">'
     +'<small>SOL / USD · LIVE CHART</small>'
@@ -3309,8 +3310,11 @@ function viewWallet(){
     +'<div class="balleft"><small>Available balance</small><div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(totalBalance()))+'</div>'
     +'<p class="balnote" data-balance-note="wallet" onclick="manualRefreshBalance(event)">'+balanceNoteText()+'</p></div>'
     +'<div class="balright"><span class="netpill">Solana mainnet</span>'
-    +'<button class="addfunds" onclick="openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button>'
-    +'<div class="baltools"><button class="balrefresh" onclick="manualRefreshBalance(event)" aria-label="Refresh balance"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>Refresh</button></div>'
+    +'<div class="balrow"><div class="baltools"><button data-hide-toggle onclick="toggleBalanceHidden(event)" aria-label="'+(balanceHidden?"Show balance":"Hide balance")+'">'
+    +(balanceHidden?I.eye:I.eyeoff)+(balanceHidden?"Show":"Hide")+'</button>'
+    +'<button onclick="copyText(\''+wallet.address+'\')" aria-label="Copy wallet address">'+I.copy+'Copy</button>'
+    +'<button class="balrefresh" onclick="manualRefreshBalance(event)" aria-label="Refresh balance"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>Refresh</button></div>'
+    +'<button class="addfunds" onclick="openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button></div>'
     +'</div></div></div>'
     +'<div class="actions4">'
     +'<button class="qaction" onclick="openSend()"><span class="qcircle">'+I.send+'</span>Send</button>'
