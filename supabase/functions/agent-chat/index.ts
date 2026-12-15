@@ -95,20 +95,61 @@ async function gt(path: string): Promise<any> {
   return await r.json();
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Normalise for exact matching only: "Pi Network", "pi-network" and
+// "pi network" are the same; "TWO" never matches "Pi Network".
+function normName(v: unknown): string {
+  return String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+function exactCoinMatch(c: any, query: string): boolean {
+  const q = String(query || "").trim();
+  if (!q) return false;
+  return String(c?.symbol || "").toUpperCase() === q.toUpperCase() ||
+    normName(c?.name) === normName(q) ||
+    normName(c?.id) === normName(q);
+}
+function byRank(a: any, b: any): number {
+  const ra = num(a?.market_cap_rank) ?? Number.MAX_SAFE_INTEGER;
+  const rb = num(b?.market_cap_rank) ?? Number.MAX_SAFE_INTEGER;
+  return ra - rb;
+}
+
 async function resolveCoin(
   symbolOrName: string,
 ): Promise<{ id: string; symbol: string; mint: string }> {
-  const key = String(symbolOrName || "").trim().toUpperCase();
+  const query = String(symbolOrName || "").trim();
+  const key = query.toUpperCase();
   if (KNOWN[key]) return { id: KNOWN[key].id, symbol: key, mint: KNOWN[key].mint };
-  const j = await cg(`/search?query=${encodeURIComponent(symbolOrName)}`);
+  // Known coin by exact name/id too (e.g. "solana", "bonk").
+  for (const [sym, k] of Object.entries(KNOWN)) {
+    if (normName(k.id) === normName(query)) {
+      return { id: k.id, symbol: sym, mint: k.mint };
+    }
+  }
+  const j = await cg(`/search?query=${encodeURIComponent(query)}`);
   const coins = (j?.coins ?? []) as any[];
-  const exact = coins.find((c) =>
-    String(c.symbol || "").toUpperCase() === key
-  ) ?? coins[0];
-  if (!exact) throw new Error(`No coin found for ${symbolOrName}`);
+  // Exact symbol/name/id ONLY. Never fall back to coins[0]: CoinGecko
+  // search for "TWO" returns Pi Network first, which rendered a stray
+  // Pi card for a TWO/SOL DEX token that CoinGecko has not listed.
+  const exact = coins.filter((c) => exactCoinMatch(c, query)).sort(byRank);
+  // A spaceless query is a symbol first ("WIF"); a spaced query is a
+  // name first ("Pi Network"). Within exact matches prefer that kind.
+  const preferSymbol = !/\s/.test(query);
+  const pick = exact.find((c) =>
+    preferSymbol
+      ? String(c.symbol || "").toUpperCase() === key
+      : normName(c.name) === normName(query)
+  ) ?? exact[0];
+  if (!pick) {
+    throw new Error(
+      `No exact CoinGecko coin for "${query}" (symbol, name or id). ` +
+        `It may be an unlisted DEX token — ask for its contract address (CA) instead of substituting another coin.`,
+    );
+  }
   return {
-    id: exact.id,
-    symbol: String(exact.symbol || key).toUpperCase(),
+    id: pick.id,
+    symbol: String(pick.symbol || key).toUpperCase(),
     mint: "",
   };
 }
@@ -140,17 +181,24 @@ function firstUrl(v: unknown): string | null {
   }
   return null;
 }
+function handleUrl(v: unknown, base: string): string | null {
+  const s = String(v ?? "").trim();
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s)) return s;
+  return `${base}/${s.replace(/^@/, "")}`;
+}
 function socialsFromCoin(coin: any): Record<string, string | null> {
   const l = coin?.links ?? {};
-  const twitter = String(l.twitter_screen_name || "").trim();
-  const telegram = String(l.telegram_channel_identifier || "").trim();
-  const chats = (Array.isArray(l.chat_url) ? l.chat_url : [])
-    .map((u: any) => String(u || "")).filter(Boolean);
+  const chats = (Array.isArray(l.chat_url) ? l.chat_url : [l.chat_url])
+    .map((u: any) => String(u || "").trim())
+    .filter((u: string) => /^https?:\/\//i.test(u));
   return {
     website: firstUrl(l.homepage),
-    twitter: twitter ? `https://x.com/${twitter.replace(/^@/, "")}` : null,
-    telegram: telegram ? `https://t.me/${telegram.replace(/^@/, "")}` : null,
-    discord: chats.find((u: string) => /discord/i.test(u)) ?? firstUrl(chats),
+    twitter: handleUrl(l.twitter_screen_name, "https://x.com") ??
+      chats.find((u: string) => /(?:x|twitter)\.com\//i.test(u)) ?? null,
+    telegram: handleUrl(l.telegram_channel_identifier, "https://t.me") ??
+      chats.find((u: string) => /t\.me\//i.test(u)) ?? null,
+    discord: chats.find((u: string) => /discord/i.test(u)) ?? null,
     github: firstUrl(l.repos_url?.github),
     reddit: firstUrl(l.subreddit_url),
   };
@@ -204,11 +252,87 @@ function thesisInputs(d: Record<string, any>): Record<string, unknown> {
   };
 }
 async function coinSocials(coinId: string): Promise<{coin:any, socials:Record<string,string|null>}> {
-  const coin = await cg(`/coins/${encodeURIComponent(coinId)}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=false`);
-  return { coin, socials: socialsFromCoin(coin) };
+  const path = `/coins/${encodeURIComponent(coinId)}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=false`;
+  try {
+    const coin = await cg(path);
+    return { coin, socials: socialsFromCoin(coin) };
+  } catch (e) {
+    // Keyless CoinGecko rate-limits (429) easily; one retry so a busy
+    // moment does not turn into a false "socials not listed".
+    if (!/CoinGecko (429|5\d\d)/.test(String(e))) throw e;
+    await sleep(1500);
+    const coin = await cg(path);
+    return { coin, socials: socialsFromCoin(coin) };
+  }
+}
+
+// Resolve the CoinGecko coin (for socials) behind a Solana CA.
+// coingecko_coin_id from the on-chain API is often missing, so fall
+// back: known mint -> exact symbol/name search candidates, each
+// verified by platforms.solana === CA before trusting its socials.
+async function coinForCA(
+  ca: string,
+  coinIdHint: string,
+  symbol: string,
+  name: string,
+): Promise<{ coin: any; socials: Record<string, string | null>; coinId: string } | null> {
+  const known = Object.values(KNOWN).find((k) => k.mint && k.mint === ca);
+  const candidateIds: string[] = [];
+  const add = (id: unknown) => {
+    const s = String(id || "").trim();
+    if (s && !candidateIds.includes(s)) candidateIds.push(s);
+  };
+  add(known?.id);
+  add(coinIdHint);
+  for (const q of [symbol, name]) {
+    if (known || !q || candidateIds.length >= 5) continue;
+    try {
+      const j = await cg(`/search?query=${encodeURIComponent(q)}`);
+      const exact = ((j?.coins ?? []) as any[])
+        .filter((c) =>
+          String(c.symbol || "").toUpperCase() === symbol.toUpperCase() ||
+          (name && normName(c.name) === normName(name))
+        )
+        .sort(byRank);
+      for (const c of exact.slice(0, 3)) add(c.id);
+    } catch (_e) { /* search is a fallback; hints above may suffice */ }
+    if (known || coinIdHint) break; // hint present: one search round is enough
+  }
+  for (const id of candidateIds.slice(0, 5)) {
+    try {
+      const got = await coinSocials(id);
+      const mint = String(got.coin?.platforms?.solana || "");
+      // Known/hint ids are trusted; search candidates must prove the
+      // CA is theirs, so a same-symbol impostor never lends socials.
+      if (mint === ca || id === known?.id || id === coinIdHint) {
+        return { ...got, coinId: id };
+      }
+    } catch (_e) { /* try next candidate */ }
+  }
+  return null;
 }
 
 type Action = Record<string, unknown>;
+
+// Push a card action once. The model can repeat a tool call across
+// rounds; identical cards must not stack in the chat.
+function pushAction(actions: Action[], action: Action): void {
+  const key = [
+    action.type,
+    action.coin_id ?? action.ca ?? action.symbol ?? "",
+    action.days ?? action.amount ?? action.side ?? "",
+    action.currency ?? "",
+  ].join("|");
+  const dupe = actions.some((a) =>
+    [
+      a.type,
+      a.coin_id ?? a.ca ?? a.symbol ?? "",
+      a.days ?? a.amount ?? a.side ?? "",
+      a.currency ?? "",
+    ].join("|") === key
+  );
+  if (!dupe) actions.push(action);
+}
 
 // Execute one tool call. Returns the JSON handed back to Gemini as the
 // function response; may also push a card action for the app to render.
@@ -256,7 +380,7 @@ async function runTool(
       const rangePct = sampled.length > 1 && sampled[0]
         ? ((sampled[sampled.length - 1] - sampled[0]) / sampled[0]) * 100
         : null;
-      actions.push({
+      pushAction(actions, {
         type: "chart",
         symbol: coin.symbol,
         coin_id: coin.id,
@@ -389,12 +513,16 @@ async function runTool(
         try {
           const tj = await cgOnchain(`/networks/solana/tokens/${encodeURIComponent(ca)}`);
           tokenAttrs = tj?.data?.attributes ?? null;
+          // Only trust attrs that are actually for this CA.
+          if (tokenAttrs?.address && tokenAttrs.address !== ca) tokenAttrs = null;
           coinId = String(tokenAttrs?.coingecko_coin_id || "");
         } catch (_e) { /* pools below may still resolve it */ }
         const pj = await cgOnchain(
           `/networks/solana/tokens/${encodeURIComponent(ca)}/pools?include=dex,base_token,quote_token&page=1`,
         );
-        const pools = parsePools(pj);
+        // Only pools where this CA is the base token; a pool where it
+        // is the quote side describes a different token.
+        const pools = parsePools(pj).filter((p) => p.base_token_address === ca);
         const top = pools[0] ?? null;
         if (!tokenAttrs && !top) {
           return { ca, found: false, source: "CoinGecko On-chain DEX API",
@@ -402,13 +530,20 @@ async function runTool(
         }
         let socials: Record<string, string | null> = { website:null, twitter:null, telegram:null, discord:null, github:null, reddit:null };
         let categories: string[] = [], description = "";
-        if (coinId) {
-          try {
-            const got = await coinSocials(coinId);
-            socials = got.socials;
-            categories = got.coin?.categories ?? [];
-            description = stripHtml(got.coin?.description?.en).slice(0, 300);
-          } catch (_e) { /* socials stay not-listed */ }
+        // coingecko_coin_id is often missing on this path (BONK said
+        // "not listed"); coinForCA falls back to known mint and
+        // exact symbol/name search verified against the CA.
+        const got = await coinForCA(
+          ca,
+          coinId,
+          String(tokenAttrs?.symbol ?? top?.base_symbol ?? ""),
+          String(tokenAttrs?.name ?? ""),
+        );
+        if (got) {
+          coinId = got.coinId;
+          socials = got.socials;
+          categories = got.coin?.categories ?? [];
+          description = stripHtml(got.coin?.description?.en).slice(0, 300);
         }
         const details: Record<string, any> = {
           name: tokenAttrs?.name ?? top?.base_symbol ?? null,
@@ -429,13 +564,25 @@ async function runTool(
           source: "CoinGecko On-chain DEX API" + (coinId ? " + CoinGecko Crypto API" : ""),
         };
         details.thesis_inputs = thesisInputs(details);
-        actions.push({ type: "token_details", ...details });
+        pushAction(actions, { type: "token_details", ...details });
         return { ...details,
           note: "A token details card with copy-CA and social links is shown under your reply. Give the market thesis from thesis_inputs. Socials not listed means CoinGecko has none — say that, never invent links." };
       }
       // --- Symbol / name path: CoinGecko Crypto API ---
-      const resolved = await resolveCoin(query);
+      let resolved: { id: string; symbol: string; mint: string };
+      try {
+        resolved = await resolveCoin(query);
+      } catch (_e) {
+        // No exact listed coin (e.g. TWO the DEX token): no card, and
+        // never substitute the first search hit (Pi Network).
+        return { query, found: false, source: "CoinGecko",
+          read: `CoinGecko has no listed coin exactly matching "${query}". It is likely an unlisted Solana DEX token. Ask the user to paste its contract address (CA) and call token_details with that CA. Do not present any other coin as ${query}.` };
+      }
       const { coin, socials } = await coinSocials(resolved.id);
+      if (!exactCoinMatch(coin, query) && coin?.id !== resolved.id) {
+        return { query, found: false, source: "CoinGecko",
+          read: `CoinGecko returned a non-matching coin for "${query}". Do not show it. Ask for the contract address (CA).` };
+      }
       const md = coin?.market_data ?? {};
       const mint = String(coin?.platforms?.solana || resolved.mint || "");
       let top: any = null, poolsFound = 0;
@@ -444,7 +591,7 @@ async function runTool(
           const pj = await cgOnchain(
             `/networks/solana/tokens/${encodeURIComponent(mint)}/pools?include=dex,base_token,quote_token&page=1`,
           );
-          const pools = parsePools(pj);
+          const pools = parsePools(pj).filter((p) => p.base_token_address === mint);
           top = pools[0] ?? null; poolsFound = pools.length;
         } catch (_e) { /* DEX data optional for listed coins */ }
       }
@@ -470,7 +617,7 @@ async function runTool(
         source: "CoinGecko Crypto API" + (top ? " + CoinGecko On-chain DEX API" : ""),
       };
       details.thesis_inputs = thesisInputs(details);
-      actions.push({ type: "token_details", ...details });
+      pushAction(actions, { type: "token_details", ...details });
       return { ...details,
         note: "A token details card with copy-CA (if Solana mint known) and social links is shown under your reply. Give the market thesis from thesis_inputs. Socials not listed means CoinGecko has none — say that, never invent links." };
     }
@@ -495,7 +642,7 @@ async function runTool(
       if (!amount || amount <= 0) {
         return { error: "Ask the user how much the payment link should be for." };
       }
-      actions.push({
+      pushAction(actions, {
         type: "payment_link",
         amount,
         currency,
@@ -523,10 +670,12 @@ async function runTool(
       const tpPct = Math.max(0.5, num(args.tp_pct) ?? 8);
       const slPct = Math.max(0.5, num(args.sl_pct) ?? 3);
       const balanceUsd = num((ctx.wallet ?? {}).balance_usd) ?? 0;
-      actions.push({
+      pushAction(actions, {
         type: "trade_plan",
         symbol: coin.symbol,
         coin_id: coin.id,
+        mint: coin.mint || "",
+        publish: args.publish === true,
         side,
         leverage: lev,
         risk_pct: riskPct,
@@ -546,9 +695,10 @@ async function runTool(
         sl_pct: slPct,
         entry_usd: m.current_price,
         balance_usd: balanceUsd,
+        publish: args.publish === true,
         note: balanceUsd > 0
-          ? "A trade plan card sized from the user's real balance is shown under your reply. Leveraged execution is not live in Tokay yet — the plan is ready, nothing is placed until the user confirms in the app."
-          : "The user's balance is $0, so the app will ask them to add funds before sizing. Say that plainly.",
+          ? "A trade plan card with a Confirm trade button is shown under your reply, right here in chat. End your reply by telling the user to tap Confirm trade on the card: that opens the confirm sheet here, where they check the spot amount, toggle Publish this trade (for Bots), then confirm and sign. Confirming opens a real spot position via Jupiter with the plan margin (long buys the token, short sells the held token). Automatic TP/SL and leveraged perp execution are not live yet — TP/SL are plan rules. NEVER tell the user to open the Tokay app or go elsewhere: you ARE Tokay, and the card is the execution path."
+          : "The user's balance is $0, so the card will ask them to add funds before sizing. Say that plainly.",
       };
     }
     default:
@@ -659,7 +809,7 @@ const TOOLS = [{
     {
       name: "trade_plan",
       description:
-        "Build a leveraged trade plan card with TP/SL and risk sizing from the user's real balance and Settings caps (max 5x). Use when the user wants to long/short or asks for a trade plan. Execution is not live; the user confirms in the app.",
+        "Build an executable trade plan card with TP/SL and risk sizing from the user's real balance and Settings caps (max 5x plan). Use when the user wants to long/short, open a trade, or asks for a trade plan — including 'make it public' (set publish=true). The card's Confirm trade button opens the in-chat confirm sheet; confirming opens a real spot position via Jupiter with the plan margin. You cannot sign for the user: they tap Confirm and sign.",
       parameters: {
         type: "OBJECT",
         properties: {
@@ -672,6 +822,10 @@ const TOOLS = [{
           leverage: { type: "NUMBER", description: "Leverage, capped at 5" },
           tp_pct: { type: "NUMBER", description: "Take-profit percent" },
           sl_pct: { type: "NUMBER", description: "Stop-loss percent" },
+          publish: {
+            type: "BOOLEAN",
+            description: "True when the user wants the trade public / published on Bots",
+          },
         },
         required: ["symbol", "side"],
       },
@@ -684,7 +838,7 @@ function systemPrompt(ctx: Record<string, any>): string {
   const settings = (ctx.settings ?? {}) as Record<string, any>;
   const wallet = (ctx.wallet ?? {}) as Record<string, any>;
   return [
-    "You are Tokay Agent, a personal crypto agent on Solana inside the Tokay app.",
+    "You are Tokay Agent, a personal crypto agent on Solana. This chat IS Tokay — never tell the user to open the Tokay app, go to a dashboard, or confirm elsewhere. Everything you offer happens right here.",
     "Talk like a sharp friend who knows crypto: plain English, warm, direct.",
     "Match the user's energy and length — short question, short answer; only go deep when asked.",
     "Never sound like a template. Vary how you open. No corporate filler, no 'As an AI'.",
@@ -696,7 +850,8 @@ function systemPrompt(ctx: Record<string, any>): string {
     "Never invent prices, balances, liquidity or news. If a tool fails, say so plainly and offer the next step.",
     "Explain simply by default; the user can ask for detail.",
     "Risk honesty: leverage can wipe the margin, trending is not safe, liquidity checks are not guarantees. Say it briefly, do not lecture.",
-    "Leveraged trade execution is not live in Tokay yet; plans are ready-to-confirm in the app. Send and Swap in Wallet are live.",
+    "Trades: when the user wants to long/short or open a trade, ALWAYS call trade_plan (publish=true if they say make it public/publish). The plan card under your reply has a Confirm trade button — end your reply telling them to tap it, check the confirm sheet (spot amount, Publish toggle for Bots), then confirm and sign. Confirming opens a real spot position via Jupiter with the plan margin: long buys the token, short sells the token they hold. If they reply yes/confirm/make it public after a plan, the confirm sheet opens here — never send them elsewhere, and never claim a trade is open until they have confirmed and signed.",
+    "Honest limits, briefly: automatic TP/SL orders and leveraged perp execution are not live yet, so TP/SL are plan rules and spot execution is 1x with the margin, whatever the plan leverage says. Send and Swap are live too.",
     "Card checkout (Add funds by card) is pending provider approval; receiving from an exchange and payment links work now.",
     "Format: short paragraphs. **Bold** for key numbers/names. Simple lists with - when listing coins. No headings, no tables.",
     `The user's name is ${name}.`,
@@ -779,7 +934,6 @@ Deno.serve(async (req: Request) => {
 
   // Resilient Gemini call: on 429/500/503 retry once after 1.5s, then
   // try the fallback model. Only give up (502) if every attempt fails.
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   async function callGemini(): Promise<Response> {
     const models = GEMINI_FALLBACK_MODEL &&
         GEMINI_FALLBACK_MODEL !== GEMINI_MODEL

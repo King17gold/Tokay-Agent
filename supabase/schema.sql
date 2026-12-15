@@ -54,6 +54,12 @@ create table if not exists public.copy_links (
   primary key (copier_wallet, publisher_wallet)
 );
 
+-- One published row per onchain transaction (publish-trade Edge
+-- Function also checks this; the index makes it race-proof).
+create unique index if not exists published_trades_tx_signature_key
+  on public.published_trades (tx_signature)
+  where tx_signature is not null;
+
 alter table public.profiles enable row level security;
 alter table public.published_trades enable row level security;
 alter table public.copy_links enable row level security;

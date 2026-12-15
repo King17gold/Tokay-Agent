@@ -1142,13 +1142,14 @@ function recordConfirmedActivity(entry){
   activity.unshift(Object.assign({sub:"Confirmed · "+new Date().toLocaleTimeString(),ts:Date.now()},entry));
   saveAll();
 }
-function showTxSuccess(title,detail,signature,pending){
+function showTxSuccess(title,detail,signature,pending,extraHtml){
   const url="https://solscan.io/tx/"+signature;
   openModal(modalHead(title,pending?"Broadcast to Solana mainnet — not confirmed yet":"Confirmed on Solana mainnet")
     +'<div class="guardbox">'+esc(detail)+'</div>'
     +kv("Status",pending?'<span>Waiting for confirmation…</span>':'<span class="green">Confirmed ✓</span>')
     +kv("Transaction",'<a href="'+url+'" target="_blank" rel="noopener">View transaction ↗</a>')
     +'<div class="hashbox" style="margin-top:10px">'+esc(signature)+'</div>'
+    +(extraHtml||"")
     +'<button class="btn primary block" onclick="closeModal();softRerender()">Done</button>');
 }
 function associatedTokenAddress(web3,owner,mint,tokenProgramId){
@@ -2692,6 +2693,16 @@ async function sendChat(preset){
   if(attachment){ pendingAttachment=null; renderAttachPreview(); }
   updateSendState();
   addUser(text,attachment);
+  /* "yes" / "make it public" right after a plan card opens the confirm
+     sheet here in chat — the user still taps Confirm and signs. */
+  if(!attachment&&lastChatPlan&&Date.now()-(lastChatPlan.createdAt||0)<15*60*1000
+      &&/^(yes|yeah|yep|confirm|do it|go ahead|make it public|publish it|yes make it public|yes,? publish it)[.! ]*$/i.test(text)){
+    if(/public|publish/i.test(text)) lastChatPlan.publish=true;
+    addAgent("Opening your confirm sheet — check the details, then tap <b>Confirm trade</b> and sign. Nothing moves until you do.");
+    syncChatHtml();
+    openTradeConfirm(lastChatPlan);
+    return;
+  }
   const typing=showTyping();
   try{
     const handled=await geminiReply(text,attachment);
@@ -2752,7 +2763,8 @@ async function renderAgentAction(a){
     await refreshMarkets(); await refreshWalletBalances();
     let token=TOKENS.find(t=>t.symbol===a.symbol);
     if(!token){ token=registerToken({symbol:a.symbol,name:a.symbol,id:a.coin_id||a.symbol.toLowerCase(),
-      mint:"",decimals:9,color:"#1B8C6E",price:a.entry_usd,base:a.entry_usd||1,change:null,volume:null,image:a.image||""}); }
+      mint:a.mint||"",decimals:a.decimals||6,color:"#1B8C6E",price:a.entry_usd,base:a.entry_usd||1,change:null,volume:null,image:a.image||""}); }
+    if(a.mint&&!token.mint) token.mint=a.mint;
     if(a.entry_usd!=null) token.price=a.entry_usd;
     if(!(balance>0)){
       addCard('<div class="plancard"><h4>No funds yet</h4><p>Add SOL or USDC to your wallet and I will size this plan from your real balance.</p><div class="btnrow"><button class="btn" onclick="openAddFunds()">Add funds</button><button class="btn ghost" onclick="goPage(\'wallet\')">Open wallet</button></div></div>');
@@ -2761,7 +2773,7 @@ async function renderAgentAction(a){
     const plan=buildPlan(token,a.side==="short"?"short":"long",
       Math.min(Number(a.risk_pct)||settings.riskPct,10),
       Math.min(Number(a.leverage)||settings.maxLev,settings.maxLev),
-      Number(a.tp_pct)||8,Number(a.sl_pct)||3);
+      Number(a.tp_pct)||8,Number(a.sl_pct)||3,!!a.publish);
     addCard(planCardHtml(plan));
   }
 }
@@ -2943,8 +2955,8 @@ async function agentReply(raw){
     const lev=Math.min(parseFloat(levRaw)||settings.maxLev,settings.maxLev);
     const tp=numAfter(low,["tp","take profit","take-profit"])||8;
     const sl=numAfter(low,["sl","stop loss","stop-loss"])||3;
-    const plan=buildPlan(token,side||"long",riskPct,lev,tp,sl);
-    addAgent("Here is your plan, "+esc(displayName())+". Risk guard checked it against your Settings — max "+settings.maxLev+"x, daily loss cap "+fmtUsd(cappedDailyCap())+" (capped at your balance).");
+    const plan=buildPlan(token,side||"long",riskPct,lev,tp,sl,/(publish|public|on bots)/.test(low));
+    addAgent("Here is your plan, "+esc(displayName())+". Risk guard checked it against your Settings — max "+settings.maxLev+"x, daily loss cap "+fmtUsd(cappedDailyCap())+" (capped at your balance). Tap <b>Confirm trade</b> on the card and I will open the confirm sheet right here.");
     addCard(planCardHtml(plan));
     return;
   }
@@ -3059,14 +3071,14 @@ function enlargeQr(qrId){
     +'<button class="btn primary block" onclick="closeModal()">Done</button>');
   drawQR("bigQr",link.solanaUrl,288);
 }
-function buildPlan(token,side,riskPct,lev,tpPct,slPct){
+function buildPlan(token,side,riskPct,lev,tpPct,slPct,publish){
   const dir=side==="long"?1:-1, entry=token.price;
   const riskAmount=Math.min(balance*riskPct/100,cappedDailyCap()||balance*riskPct/100,balance);
   const effRiskPct=balance>0?(riskAmount/balance*100):riskPct;
   const rawNotional=slPct>0?riskAmount/(slPct/100):0;
   const margin=Math.round((lev>0?rawNotional/lev:0)*100)/100;
   const notional=margin*lev;
-  return {token:token.symbol,side:side,lev:lev,riskPct:Math.round(effRiskPct*100)/100,tpPct:tpPct,slPct:slPct,entry:entry,
+  return {token:token.symbol,side:side,lev:lev,publish:!!publish,createdAt:Date.now(),riskPct:Math.round(effRiskPct*100)/100,tpPct:tpPct,slPct:slPct,entry:entry,
     tpPrice:entry*(1+dir*tpPct/100),slPrice:entry*(1-dir*slPct/100),
     riskAmount:Math.round(notional*(slPct/100)*10000)/10000,notional:notional,margin:margin,maxGain:notional*tpPct/100};
 }
@@ -3074,36 +3086,213 @@ function buildPlanFromMargin(token,side,margin,lev,tpPct,slPct){
   const dir=side==="long"?1:-1, entry=token.price;
   const notional=margin*lev;
   const riskAmount=notional*(slPct/100);
-  return {token:token.symbol,side:side,lev:lev,
+  return {token:token.symbol,side:side,lev:lev,publish:false,createdAt:Date.now(),
     riskPct:balance>0?Math.round((riskAmount/balance*100)*100)/100:0,
     tpPct:tpPct,slPct:slPct,entry:entry,
     tpPrice:entry*(1+dir*tpPct/100),slPrice:entry*(1-dir*slPct/100),
     riskAmount:riskAmount,notional:notional,margin:margin,maxGain:notional*tpPct/100};
 }
+function getPlan(id){
+  return (window._plans||{})[id]||(store.get("chatPlans",{})||{})[id]||null;
+}
 function planCardHtml(plan){
   lastChatPlan=plan;
   const id="plan"+Math.random().toString(36).slice(2,8);
   window._plans=window._plans||{}; window._plans[id]=plan;
+  const saved=store.get("chatPlans",{})||{}; saved[id]=plan;
+  store.set("chatPlans",Object.fromEntries(Object.entries(saved).slice(-10)));
   return '<div class="plancard"><h4>Position ready</h4>'
-    +'<p>'+(plan.side==="long"?"Long":"Short")+' '+plan.token+' · '+plan.lev+'x · risk '+plan.riskPct+'% of balance ('+fmtUsd(plan.riskAmount)+'). Margin '+fmtUsd(plan.margin)+', position '+fmtUsd(plan.notional)+'.</p>'
+    +'<p>'+(plan.side==="long"?"Long":"Short")+' '+plan.token+' · plan '+plan.lev+'x · risk '+plan.riskPct+'% of balance ('+fmtUsd(plan.riskAmount)+'). Margin '+fmtUsd(plan.margin)+'.</p>'
+    +'<p>Confirm opens a real <b>spot</b> position here via Jupiter with your '+fmtUsd(plan.margin)+' margin'+(plan.publish?' and publishes it on Bots':'')+'. Automatic TP/SL and leveraged perps are not live yet — TP/SL below are your plan rules.</p>'
     +'<div class="tpbar"></div><div class="marks"><span class="sl">SL '+(plan.side==="long"?"-":"+")+plan.slPct+'% · '+fmtPrice(plan.slPrice)+'</span><span>Entry '+fmtPrice(plan.entry)+'</span><span class="tp">TP +'+plan.tpPct+'% · '+fmtPrice(plan.tpPrice)+'</span></div>'
     +'<div class="btnrow"><button class="btn" onclick="confirmPlan(\''+id+'\')">Confirm trade</button>'
     +'<button class="btn ghost" onclick="openTradeFromPlan(\''+id+'\')">Edit</button></div></div>';
 }
 function openTradeFromPlan(id){
-  const plan=(window._plans||{})[id]; if(!plan) return;
+  const plan=getPlan(id); if(!plan){ toast("That plan has expired. Ask Tokay for a fresh one."); return; }
+  lastChatPlan=plan;
   openTrade(plan.token,plan);
 }
 function confirmPlan(id){
-  const plan=(window._plans||{})[id]; if(!plan) return;
+  const plan=getPlan(id);
+  if(!plan){ toast("That plan has expired. Ask Tokay for a fresh one."); return; }
+  lastChatPlan=plan;
+  openTradeConfirm(plan);
+}
+/* ---------- Executable spot trades (chat + Markets) ----------
+   Long = buy the token spot (with SOL; long SOL itself buys with USDC).
+   Short = sell the held token spot (to SOL; short SOL sells to USDC).
+   Amount spent/sold = plan margin in USD. There is no borrowing and no
+   leveraged perp yet, and TP/SL are plan rules, not automatic orders —
+   the confirm sheet says so before the user signs. */
+let tradeExec=null;
+async function resolveTradeToken(plan){
+  let token=TOKENS.find(t=>t.symbol===plan.token)
+    ||Object.values(DYN_TOKENS).find(t=>t.symbol===plan.token)||tokenBy(plan.token);
+  if(plan.mint&&!token.mint) token.mint=plan.mint;
+  if(!token.mint&&token.id&&token.id!==String(plan.token).toLowerCase()){
+    try{
+      const coin=await cg("/coins/"+encodeURIComponent(token.id)+"?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false&sparkline=false");
+      const mint=coin&&coin.platforms&&coin.platforms.solana;
+      if(mint) token.mint=mint;
+    }catch(e){ /* honest error below */ }
+  }
+  if(token.mint&&!token.decimalsKnown){
+    try{
+      const info=await rpc("getAccountInfo",[token.mint,{encoding:"jsonParsed",commitment:"confirmed"}]);
+      const dec=info&&info.value&&info.value.data&&info.value.data.parsed&&info.value.data.parsed.info&&info.value.data.parsed.info.decimals;
+      if(dec!=null){ token.decimals=dec; token.decimalsKnown=true; }
+    }catch(e){ /* known tokens already carry correct decimals */ }
+  }
+  return token;
+}
+function tradeRoute(plan,token){
+  const sol=tokenBy("SOL"), usdc=tokenBy("USDC");
+  if(plan.side==="long") return token.symbol==="SOL"?{from:usdc,to:sol}:{from:sol,to:token};
+  return token.symbol==="SOL"?{from:sol,to:usdc}:{from:token,to:sol};
+}
+async function prepareTradeExec(plan){
+  await refreshMarkets(); await refreshWalletBalances();
+  const token=await resolveTradeToken(plan);
+  if(!token.mint) throw new Error(plan.token+" has no Solana mint in CoinGecko, so Tokay cannot trade it spot on Solana yet. Nothing was placed.");
+  const route=tradeRoute(plan,token), from=route.from, to=route.to;
+  const fromPrice=assetPrice(from.symbol);
+  if(!fromPrice) throw new Error("No live CoinGecko price for "+from.symbol+" right now. Try again in a moment.");
+  const held=Number(holdings[from.symbol])||0;
+  const solPrice=assetPrice("SOL")||0;
+  /* Keep SOL aside for network fee + possible token-account rent. */
+  const reserveUsd=from.symbol==="SOL"?0.0045*solPrice:0;
+  const maxSpendUsd=held*fromPrice-reserveUsd;
+  if(!(held>0)||!(maxSpendUsd>0)){
+    if(plan.side==="short"&&token.symbol!=="SOL")
+      throw new Error("You do not hold any "+token.symbol+", so there is nothing to sell. Spot short here means selling a token you hold — Tokay cannot borrow or open a leveraged short yet.");
+    if(plan.side==="long"&&token.symbol==="SOL")
+      throw new Error("Buying more SOL spot needs USDC in your wallet, and you do not hold enough USDC (your SOL is already your long SOL exposure). Add funds or swap into USDC first.");
+    throw new Error("You need "+from.symbol+" in your wallet to open this spot trade"+(from.symbol==="SOL"?" (plus a little extra SOL for fees)":"")+". Add funds first — nothing was placed.");
+  }
+  const spendUsd=Math.min(plan.margin,maxSpendUsd);
+  const atomicIn=BigInt(Math.floor(spendUsd/fromPrice*Math.pow(10,from.decimals)));
+  if(!(atomicIn>0n)) throw new Error("That margin is too small to trade after fees. Nothing was placed.");
+  const quote=await jupiterQuote(from,to,atomicIn);
+  return {plan:plan,token:token,from:from,to:to,atomicIn:atomicIn,spendUsd:spendUsd,
+    capped:spendUsd<plan.margin-0.01,quote:quote,
+    outLabel:formatUnits(BigInt(quote.outAmount),to.decimals),
+    minLabel:formatUnits(BigInt(quote.otherAmountThreshold||quote.outAmount),to.decimals)};
+}
+function openTradeConfirm(plan,opts){
+  opts=opts||{};
   if(!(balance>0)){ toast("No funds yet. Add funds to get started."); return; }
-  /* Leveraged trade execution is not live yet (venue undecided), so this
-     stays an honest plan — no position is opened and nothing is signed. */
-  addAgent("This is your plan, ready to go: <b>"+plan.side+" "+plan.token+" "+plan.lev+"x</b>, entry "+fmtPrice(plan.entry)
-    +", TP "+fmtPrice(plan.tpPrice)+", SL "+fmtPrice(plan.slPrice)+", risk "+fmtUsd(plan.riskAmount)
-    +". Leveraged trading is not live in Tokay Agent yet, so no position was opened and no funds moved. "
-    +"Send and Swap are live in your Wallet.");
-  toast("Trade execution is not live yet — plan saved in chat, nothing was placed.",5000);
+  if(!(plan.margin>0)){ toast("That plan has no margin. Edit the amount first."); return; }
+  const publishOn=opts.publish!=null?!!opts.publish:(plan.publish!=null?!!plan.publish:!!settings.publishDefault);
+  const canPublish=wallet&&(wallet.kind==="email"||wallet.kind==="google");
+  tradeExec=null;
+  openModal(modalHead("Confirm trade",(plan.side==="long"?"Long ":"Short ")+plan.token+" · real spot position via Jupiter")
+    +'<div id="tradeQuoteRows"><div class="guardbox">Getting a live Jupiter quote…</div></div>'
+    +kv("Entry (plan)",fmtPrice(plan.entry))
+    +kv("Take-profit rule","+"+plan.tpPct+"% · "+fmtPrice(plan.tpPrice))
+    +kv("Stop-loss rule","-"+plan.slPct+"% · "+fmtPrice(plan.slPrice))
+    +kv("Plan leverage",plan.lev+"x plan · spot execution is 1x")
+    +kv("Risk if SL hits",fmtUsd(plan.riskAmount)+" ("+plan.riskPct+"% of balance)")
+    +'<div class="warnbox"><b>Honest status:</b> this opens a real spot position with your '+fmtUsd(plan.margin)+' margin. Automatic TP/SL orders and leveraged perp execution are not live yet, so TP/SL are plan rules you act on — Tokay will not close this for you automatically.</div>'
+    +'<div class="panel" style="margin-top:14px;display:flex;gap:12px;align-items:center"><div style="flex:1"><b>Publish this trade</b><div class="hint">'
+    +(canPublish?"Show it on Bots under your name with onchain proof after it confirms."
+      :"Publishing needs email/Google sign-in so Bots can verify it is you. The trade itself still works.")
+    +'</div></div>'
+    +'<button class="switch'+(publishOn&&canPublish?" on":"")+'" id="tradePublishSwitch" '+(canPublish?'onclick="this.classList.toggle(\'on\')"':'disabled style="opacity:.4"')+' aria-label="Publish this trade"></button></div>'
+    +'<div class="small" id="tradeStatus" style="text-align:left"></div>'
+    +'<button class="btn primary block" id="executeTradeBtn" disabled onclick="executeTradeConfirm()">Confirm trade</button>'
+    +'<button class="btn ghost block" onclick="closeModal()">Back</button>');
+  prepareTradeExec(plan).then(exec=>{
+    if(!$("tradeQuoteRows")) return; /* sheet closed meanwhile */
+    tradeExec=exec;
+    $("tradeQuoteRows").innerHTML=
+      kv(plan.side==="long"?"You buy with":"You sell",formatUnits(exec.atomicIn,exec.from.decimals)+" "+exec.from.symbol+" (≈ "+fmtUsd(exec.spendUsd)+")")
+      +kv("You receive (about)",exec.outLabel+" "+exec.to.symbol)
+      +kv("Minimum received",exec.minLabel+" "+exec.to.symbol)
+      +kv("Slippage","0.5%")+kv("Route","Jupiter best route")+kv("Network fee","Paid in SOL")
+      +(exec.capped?'<div class="guardbox">Capped to '+fmtUsd(exec.spendUsd)+' — that is what your '+exec.from.symbol+' balance covers after keeping SOL aside for fees.</div>':"");
+    const btn=$("executeTradeBtn"); if(btn) btn.disabled=false;
+  }).catch(e=>{
+    if(!$("tradeQuoteRows")) return;
+    $("tradeQuoteRows").innerHTML='<div class="guardbox">'+esc(friendlyTxError(e))+'</div>';
+    const btn=$("executeTradeBtn"); if(btn) btn.disabled=true;
+  });
+}
+async function publishTradeToBots(plan,entryPrice,signature){
+  if(!sbConfigured()) throw new Error("Bots publishing is not configured.");
+  if(!wallet||(wallet.kind!=="email"&&wallet.kind!=="google"))
+    throw new Error("Publishing needs email/Google sign-in.");
+  await syncProfileToSupabase(true); /* ensure the profile row exists */
+  const client=await loadPrivy();
+  const token=client&&client.getAccessToken?await client.getAccessToken():null;
+  if(!token) throw new Error("Sign-in session ended. Sign in again to publish.");
+  const r=await fetch(CONFIG.SUPABASE_URL+"/functions/v1/publish-trade",{
+    method:"POST",
+    headers:{apikey:CONFIG.SUPABASE_ANON_KEY,Authorization:"Bearer "+CONFIG.SUPABASE_ANON_KEY,
+      "x-privy-token":token,"Content-Type":"application/json"},
+    body:JSON.stringify({wallet_address:wallet.address,token:plan.token,side:plan.side,
+      leverage:1,entry_price:entryPrice,tp_pct:plan.tpPct,sl_pct:plan.slPct,
+      tx_signature:signature})});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(data.error||("Publish failed ("+r.status+")"));
+  return data;
+}
+async function executeTradeConfirm(){
+  if(txInFlight){ toast("A transaction is already in progress. Please wait."); return; }
+  if(!tradeExec){ toast("Still getting your quote. Give it a second."); return; }
+  const exec=tradeExec, plan=exec.plan;
+  const publishEl=$("tradePublishSwitch");
+  const publish=!!(publishEl&&publishEl.classList.contains("on"));
+  txInFlight=true;
+  try{
+    const res=await executeJupiterSwap(exec.from,exec.to,exec.atomicIn,{
+      onStatus:text=>setTxPending("executeTradeBtn","tradeStatus",text)});
+    const inAmount=Number(exec.atomicIn)/Math.pow(10,exec.from.decimals);
+    const entryPrice=plan.side==="long"
+      ? (res.outAmount>0?exec.spendUsd/res.outAmount:plan.entry)
+      : (inAmount>0?exec.spendUsd/inAmount:plan.entry);
+    recordConfirmedActivity({kind:"trade",
+      title:(plan.side==="long"?"Long ":"Short ")+plan.token+" spot · "+fmtUsd(exec.spendUsd),
+      amt:"+"+res.outLabel+" "+exec.to.symbol,cls:"green",sig:res.signature});
+    refreshAfterTx();
+    let extra="";
+    if(publish){
+      setTxPending("executeTradeBtn","tradeStatus","Trade confirmed. Publishing to Bots…");
+      try{
+        await publishTradeToBots(plan,entryPrice,res.signature);
+        publishersLoaded=false; loadPublishers(true);
+        extra='<div class="guardbox">Published on Bots under your name with onchain proof.</div>'
+          +'<button class="btn block" onclick="closeModal();goPage(\'bots\')">View on Bots</button>';
+      }catch(e){
+        extra='<div class="warnbox">Trade is confirmed onchain, but publishing to Bots failed: '+esc(friendlyTxError(e))+'</div>';
+      }
+    }
+    showTxSuccess("Trade complete",
+      (plan.side==="long"?"Long ":"Short ")+plan.token+" spot opened: "
+      +formatUnits(exec.atomicIn,exec.from.decimals)+" "+exec.from.symbol+" → about "
+      +res.outLabel+" "+exec.to.symbol+" via Jupiter. Entry ≈ "+fmtPrice(entryPrice)
+      +". TP/SL are your plan rules — automatic closing is not live yet.",
+      res.signature,false,extra);
+    if(currentPage==="chat"){
+      addAgent("Done — <b>"+(plan.side==="long"?"long":"short")+" "+esc(plan.token)+" spot</b> is open. Entry ≈ "+fmtPrice(entryPrice)
+        +", TP rule "+fmtPrice(plan.tpPrice)+", SL rule "+fmtPrice(plan.slPrice)
+        +(publish&&extra.includes("Published on Bots")?". It is published on Bots.":"")
+        +' <a href="https://solscan.io/tx/'+res.signature+'" target="_blank" rel="noopener">View transaction ↗</a>');
+      syncChatHtml();
+    }
+  }catch(e){
+    if(e&&e.signature&&(e.unconfirmed||e.expired)){
+      toast(e.message,9000); refreshAfterTx();
+      showTxSuccess("Trade submitted","Your trade was broadcast but confirmation is taking longer than usual. Check the transaction before trading again."
+        +(publish?" It has not been published to Bots yet — publishing happens only after confirmation.":""),e.signature,true);
+    }else{
+      toast(friendlyTxError(e),7000);
+      const st=$("tradeStatus"); if(st) st.textContent=friendlyTxError(e);
+    }
+  }finally{
+    txInFlight=false;
+    clearTxPending("executeTradeBtn","tradeStatus");
+  }
 }
 function copyText(text){
   if(navigator.clipboard) navigator.clipboard.writeText(text).then(()=>toast("Copied."));
@@ -3208,7 +3397,7 @@ function pubCard(p,i){
 }
 function publishTrade(){
   openModal(modalHead("Publish my trade","Show your latest trade on Bots under your name.")
-    +'<div class="guardbox"><b>How it works:</b> take a trade in Chat or Markets, switch on <b>Publish this trade</b>, and it appears here under its token category with onchain proof. Leveraged trade execution is not live yet, so publishing opens with it.</div>'
+    +'<div class="guardbox"><b>How it works:</b> take a spot trade in Chat or Markets, switch on <b>Publish this trade</b> on the confirm sheet, and after it confirms onchain it appears here under your name with proof.</div>'
     +'<button class="btn primary block" onclick="closeModal();goPage(\'markets\')">Go to Markets and trade</button>'
     +'<button class="btn ghost block" onclick="closeModal();goPage(\'chat\')">Build a trade in Chat</button>');
 }
@@ -3835,20 +4024,18 @@ async function swapQuote(){
     if(metaEl) metaEl.innerHTML='<div class="guardbox">Could not get a Jupiter quote. '+esc(friendlyTxError(e))+'</div>';
   }
 }
-async function reviewSwap(){
-  if(txInFlight){ toast("A transaction is already in progress. Please wait."); return; }
-  const from=tokenBy(swapFrom),to=tokenBy(swapTo);
-  const amtText=(($("swapAmt")||{}).value||"").trim();
-  let atomicIn;
-  try{
-    if(from.symbol===to.symbol) throw new Error("Choose two different tokens to swap.");
-    if(!from.mint||!to.mint) throw new Error("That token cannot be swapped on Solana from Tokay Agent yet.");
-    atomicIn=parseUnits(amtText,from.decimals);
-    if(atomicIn<=0n) throw new Error("Enter an amount to swap.");
-  }catch(e){ toast(friendlyTxError(e),5000); return; }
-  txInFlight=true;
-  setTxPending("swapBtn","swapStatus","Getting a fresh Jupiter quote…");
-  try{
+/* Shared Jupiter spot execution: Wallet Swap and chat/Markets trade
+   plans both sign through here, so there is one audited signing path.
+   opts: {onStatus, confirmRows, confirmTitle, confirmLabel, confirmNote}
+   When confirmRows is set, the in-app confirm sheet is shown first. */
+async function executeJupiterSwap(from,to,atomicIn,opts){
+  opts=opts||{};
+  const onStatus=opts.onStatus||(()=>{});
+  if(from.symbol===to.symbol) throw new Error("Choose two different tokens to swap.");
+  if(!from.mint||!to.mint) throw new Error("That token cannot be swapped on Solana from Tokay Agent yet.");
+  if(!(atomicIn>0n)) throw new Error("Enter an amount to swap.");
+  onStatus("Getting a fresh Jupiter quote…");
+  {
     const web3=await loadSolana();
     const conn=solanaConnection(web3);
     const owner=new web3.PublicKey(wallet.address);
@@ -3886,17 +4073,17 @@ async function reviewSwap(){
     const quote=await jupiterQuote(from,to,atomicIn);
     const outLabel=formatUnits(BigInt(quote.outAmount),to.decimals);
     const minLabel=formatUnits(BigInt(quote.otherAmountThreshold||quote.outAmount),to.decimals);
-    if(settings.confirmSend){
-      setTxPending("swapBtn","swapStatus","Waiting for your confirmation…");
-      const okSwap=await confirmTx({title:"Confirm swap",sub:"Check the details before you sign.",confirmLabel:"Confirm swap",
-        rows:[["You swap",formatUnits(atomicIn,from.decimals)+" "+from.symbol],
-          ["You receive (about)",outLabel+" "+to.symbol],
-          ["Minimum received",minLabel+" "+to.symbol],
-          ["Slippage","0.5%"],["Route","Jupiter best route"],["Network fee","Paid in SOL"]],
-        note:"Prices can move before the swap lands. You will never receive less than the minimum above, or the swap fails."});
-      if(!okSwap) return;
+    if(opts.confirmRows){
+      onStatus("Waiting for your confirmation…");
+      const rows=typeof opts.confirmRows==="function"
+        ? opts.confirmRows({quote:quote,outLabel:outLabel,minLabel:minLabel})
+        : opts.confirmRows;
+      const okSwap=await confirmTx({title:opts.confirmTitle||"Confirm swap",sub:"Check the details before you sign.",
+        confirmLabel:opts.confirmLabel||"Confirm swap",rows:rows,
+        note:opts.confirmNote||"Prices can move before the swap lands. You will never receive less than the minimum above, or the swap fails."});
+      if(!okSwap){ const cancelled=new Error("Cancelled. Nothing was sent."); cancelled.cancelled=true; throw cancelled; }
     }
-    setTxPending("swapBtn","swapStatus","Building your swap transaction…");
+    onStatus("Building your swap transaction…");
     const built=await jupiterFetch("/swap",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({quoteResponse:quote,userPublicKey:wallet.address,
         wrapAndUnwrapSol:true,dynamicComputeUnitLimit:true,
@@ -3906,16 +4093,40 @@ async function reviewSwap(){
     const payer=tx.message.staticAccountKeys&&tx.message.staticAccountKeys[0];
     if(!payer||payer.toBase58()!==wallet.address)
       throw new Error("Jupiter built this swap for a different wallet, so Tokay stopped it. Nothing was sent.");
-    const signature=await executeBuiltTransaction(web3,conn,tx,true,built.lastValidBlockHeight||null,
-      text=>setTxPending("swapBtn","swapStatus",text));
+    const signature=await executeBuiltTransaction(web3,conn,tx,true,built.lastValidBlockHeight||null,onStatus);
+    return {signature:signature,quote:quote,outLabel:outLabel,minLabel:minLabel,
+      outAmount:Number(quote.outAmount)/Math.pow(10,to.decimals)};
+  }
+}
+async function reviewSwap(){
+  if(txInFlight){ toast("A transaction is already in progress. Please wait."); return; }
+  const from=tokenBy(swapFrom),to=tokenBy(swapTo);
+  const amtText=(($("swapAmt")||{}).value||"").trim();
+  let atomicIn;
+  try{
+    if(from.symbol===to.symbol) throw new Error("Choose two different tokens to swap.");
+    if(!from.mint||!to.mint) throw new Error("That token cannot be swapped on Solana from Tokay Agent yet.");
+    atomicIn=parseUnits(amtText,from.decimals);
+    if(atomicIn<=0n) throw new Error("Enter an amount to swap.");
+  }catch(e){ toast(friendlyTxError(e),5000); return; }
+  txInFlight=true;
+  try{
+    const res=await executeJupiterSwap(from,to,atomicIn,{
+      onStatus:text=>setTxPending("swapBtn","swapStatus",text),
+      confirmRows:settings.confirmSend?(({outLabel,minLabel})=>[
+        ["You swap",formatUnits(atomicIn,from.decimals)+" "+from.symbol],
+        ["You receive (about)",outLabel+" "+to.symbol],
+        ["Minimum received",minLabel+" "+to.symbol],
+        ["Slippage","0.5%"],["Route","Jupiter best route"],["Network fee","Paid in SOL"]]):null});
     recordConfirmedActivity({kind:"swap",
       title:"Swapped "+formatUnits(atomicIn,from.decimals)+" "+from.symbol+" → "+to.symbol,
-      amt:"+"+outLabel+" "+to.symbol,cls:"green",sig:signature});
+      amt:"+"+res.outLabel+" "+to.symbol,cls:"green",sig:res.signature});
     refreshAfterTx();
     showTxSuccess("Swap complete","Swapped "+formatUnits(atomicIn,from.decimals)+" "+from.symbol
-      +" for about "+outLabel+" "+to.symbol+" via Jupiter.",signature);
+      +" for about "+res.outLabel+" "+to.symbol+" via Jupiter.",res.signature);
   }catch(e){
-    if(e&&e.signature&&(e.unconfirmed||e.expired)){
+    if(e&&e.cancelled){ /* user cancelled the confirm sheet */ }
+    else if(e&&e.signature&&(e.unconfirmed||e.expired)){
       toast(e.message,9000); refreshAfterTx();
       showTxSuccess("Swap submitted","Your swap was broadcast but confirmation is taking longer than usual. Check the transaction before swapping again.",e.signature,true);
     }else toast(friendlyTxError(e),7000);
@@ -4225,7 +4436,7 @@ function openTrade(symbol,plan){
     +'<div><label>Stop-loss %</label><input class="field" id="tradeSl" type="number" step="any" value="'+slVal+'" oninput="tradePreview()"></div></div>'
     +'<div id="tradePreview"></div>'
     +'<div class="panel" style="margin-top:14px;display:flex;gap:12px;align-items:center"><div style="flex:1"><b>Publish this trade</b><div class="hint">Show it on Bots under your name so others can copy you.</div></div>'
-    +'<button class="switch'+(settings.publishDefault?" on":"")+'" id="publishSwitch" onclick="this.classList.toggle(\'on\')" aria-label="Publish this trade"></button></div>'
+    +'<button class="switch'+((plan&&plan.publish)||settings.publishDefault?" on":"")+'" id="publishSwitch" onclick="this.classList.toggle(\'on\')" aria-label="Publish this trade"></button></div>'
     +'<div class="btnrow"><button class="btn" onclick="confirmTradePopup()">Confirm trade</button>'
     +'<button class="btn dark" onclick="askTradePlan()">Ask Tokay</button></div>');
   tradePreview();
@@ -4242,7 +4453,7 @@ async function askTradePlan(){
   addAgent("Your plan: <b>"+(plan.side==="long"?"Long":"Short")+" "+plan.token+" "+plan.lev+"x</b>, margin <b>"+fmtUsd(plan.margin)+"</b>, position "+fmtUsd(plan.notional)
     +", entry "+fmtPrice(plan.entry)+", TP "+plan.tpPct+"% ("+fmtPrice(plan.tpPrice)+"), SL "+plan.slPct+"% ("+fmtPrice(plan.slPrice)+"). "
     +"If stop-loss hits you lose about <b>"+fmtUsd(plan.riskAmount)+"</b> ("+plan.riskPct+"% of balance), inside your daily loss cap of "+fmtUsd(cappedDailyCap())+" (capped at your balance). "
-    +"Leveraged execution is not live yet, so confirming saves the plan and moves no funds.");
+    +"Confirming opens a real spot position with your margin via Jupiter; automatic TP/SL and leveraged perps are not live yet.");
 }
 function setSide(side){
   tradeState.side=side;
@@ -4275,15 +4486,11 @@ function tradePreview(){
 function confirmTradePopup(){
   if(!(balance>0)){ toast("No funds yet. Add funds to get started."); return; }
   const plan=currentPlan();
-  /* Leveraged trade execution is not live yet (venue undecided). Keep the
-     plan and risk guard, but never claim a position was opened. */
-  openModal(modalHead("Trade plan ready","")
-    +'<div class="guardbox"><b>'+(plan.side==="long"?"Long ":"Short ")+esc(plan.token)+" "+plan.lev+'x</b> · entry '+fmtPrice(plan.entry)
-    +' · TP '+fmtPrice(plan.tpPrice)+' · SL '+fmtPrice(plan.slPrice)
-    +'<br>Risk '+fmtUsd(plan.riskAmount)+' ('+plan.riskPct+'%) · margin '+fmtUsd(plan.margin)+' · position '+fmtUsd(plan.notional)+' · TP '+plan.tpPct+'% · SL '+plan.slPct+'%</div>'
-    +'<div class="small" style="text-align:left">Leveraged trading is not live in Tokay Agent yet, so no position was opened and no funds moved. Send and Swap are live in your Wallet.</div>'
-    +'<button class="btn primary block" onclick="closeModal();openSwap()">Swap instead</button>'
-    +'<button class="btn ghost block" onclick="closeModal()">Back</button>');
+  if(!(plan.margin>0)){ toast("Enter a margin amount first."); return; }
+  const sw=$("publishSwitch");
+  plan.publish=!!(sw&&sw.classList.contains("on"));
+  lastChatPlan=plan;
+  openTradeConfirm(plan,{publish:plan.publish});
 }
 /* ---------- Settings ---------- */
 function setRow(label,sub,control){
