@@ -139,7 +139,8 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .ranges{display:flex;gap:7px;margin-top:10px}.ranges button{background:rgba(255,255,255,.1);color:#DCE8DF;border:0;border-radius:999px;padding:7px 13px;font-weight:850;font-size:12px}
 .ranges button.on{background:var(--green);color:#fff}
 .bigchart{display:block;width:100%;height:110px;margin-top:8px}.bigchart .line{fill:none;stroke:#35E07F;stroke-width:4;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;animation:draw 1.5s ease forwards}.bigchart .area{fill:rgba(53,224,127,.14);stroke:none}
-.candlewrap{position:relative;margin-top:8px}.candlecv{display:block;width:100%;touch-action:pan-y;cursor:crosshair}
+.candlewrap{position:relative;margin-top:8px}.candlecv{display:block;width:100%;touch-action:pan-y;cursor:grab}.candlecv.dragging{cursor:grabbing}
+.candzoom{display:inline-flex;gap:5px;margin-left:4px}.candzoom button{min-width:30px;padding:7px 9px!important}
 .candle-tip{position:absolute;display:none;z-index:5;background:rgba(6,24,17,.94);border:1px solid rgba(255,255,255,.22);color:#EAF4EE;border-radius:11px;padding:7px 10px;font-size:11px;font-weight:750;line-height:1.5;pointer-events:none;white-space:nowrap}
 .candranges{align-items:center;flex-wrap:wrap}.candlive{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:#9DB8A8;font-size:11px;font-weight:850}
 .candlive i{width:7px;height:7px;border-radius:50%;background:#35E07F;animation:candpulse 1.6s infinite}
@@ -1480,6 +1481,9 @@ function candleMountHtml(id,height){
 function candleRangesHtml(id,range){
   return '<div class="ranges candranges" onclick="event.stopPropagation()">'
     +Object.keys(CANDLE_RANGES).map(r=>'<button data-crange="'+id+':'+r+'" class="'+(r===range?"on":"")+'" onclick="setCandleRange(\''+id+'\',\''+r+'\')">'+r+'</button>').join("")
+    +'<span class="candzoom"><button aria-label="Zoom out" title="Zoom out" onclick="candleZoomBtn(\''+id+'\',1.45)">\u2212</button>'
+    +'<button aria-label="Zoom in" title="Zoom in" onclick="candleZoomBtn(\''+id+'\',0.69)">+</button>'
+    +'<button aria-label="Reset zoom" title="Reset zoom (double-click chart)" onclick="candleResetView(\''+id+'\')">Reset</button></span>'
     +'<span class="candlive"><i></i>Live CoinGecko data</span></div>';
 }
 function registerCandleChart(id,token,range,seedPts,opts){
@@ -1487,11 +1491,28 @@ function registerCandleChart(id,token,range,seedPts,opts){
   const prev=candleCharts[id];
   if(prev&&prev.timer)clearInterval(prev.timer);
   candleCharts[id]={id:id,tokenId:token.id,symbol:token.symbol,range:range,
-    candles:seedCandlesFromPoints(seedPts,range),hover:-1,timer:null,
+    candles:seedCandlesFromPoints(seedPts,range),hover:-1,timer:null,view:null,
     page:opts.page||currentPage,onUpdate:opts.onUpdate||null,loading:false,loadedRange:null};
   return candleCharts[id];
 }
 function candleEl(id){return document.querySelector('canvas[data-candle="'+id+'"]');}
+/* Visible-window zoom/pan state: view={start,count} in candle units
+   (floats for smooth zoom). null = full range. */
+function candleView(st){
+  const n=(st.candles||[]).length;
+  if(!st.view||n<2)st.view={start:0,count:Math.max(n,1)};
+  st.view.count=Math.max(Math.min(8,n),Math.min(n,st.view.count));
+  st.view.start=Math.max(0,Math.min(n-st.view.count,st.view.start));
+  return st.view;
+}
+function candleResetView(id){const st=candleCharts[id];if(!st)return;st.view=null;st.hover=-1;hideCandleTip(id);drawCandles(id);}
+function candleZoomAt(id,frac,factor){
+  const st=candleCharts[id];if(!st||st.candles.length<2)return;
+  const v=candleView(st),anchor=v.start+frac*v.count;
+  v.count=Math.max(Math.min(8,st.candles.length),Math.min(st.candles.length,v.count*factor));
+  v.start=anchor-frac*v.count;candleView(st);drawCandles(id);
+}
+function candleZoomBtn(id,factor){candleZoomAt(id,0.85,factor);}
 function candleVisible(el){
   if(!el||!el.isConnected)return false;
   const r=el.getBoundingClientRect();
@@ -1531,12 +1552,16 @@ function drawCandles(id){
   }
   const padR=58,padL=6,padT=10,axisH=20,volH=Math.round(cssH*0.16);
   const plotW=cssW-padL-padR, plotH=cssH-padT-axisH-volH;
+  const view=candleView(st);
+  const visStart=Math.floor(view.start), visEnd=Math.min(candles.length,Math.ceil(view.start+view.count));
+  const vis=candles.slice(visStart,visEnd);
   let min=Infinity,max=-Infinity,maxV=0;
-  candles.forEach(c=>{min=Math.min(min,c.l);max=Math.max(max,c.h);maxV=Math.max(maxV,c.v||0);});
+  vis.forEach(c=>{min=Math.min(min,c.l);max=Math.max(max,c.h);maxV=Math.max(maxV,c.v||0);});
   const pad=(max-min)*0.08||max*0.01||1; min-=pad;max+=pad;
   const y=v=>padT+(1-(v-min)/(max-min))*plotH;
-  const step=plotW/candles.length, bodyW=Math.max(2,Math.min(14,step*0.62));
-  const x=i=>padL+step*i+step/2;
+  const step=plotW/view.count, bodyW=Math.max(2,Math.min(22,step*0.62));
+  const x=i=>padL+step*(i-view.start)+step/2;
+  ctx.save();ctx.beginPath();ctx.rect(padL,0,plotW,cssH);ctx.clip();
   /* Gridlines + right price axis */
   ctx.textAlign="left";
   for(let g=0;g<=4;g++){
@@ -1547,14 +1572,14 @@ function drawCandles(id){
   }
   /* Volume bars */
   if(maxV>0){
-    candles.forEach((c,i)=>{
+    vis.forEach((c,vi)=>{const i=visStart+vi;
       const h=Math.max(1,(c.v||0)/maxV*volH);
       ctx.fillStyle=c.c>=c.o?"rgba(53,224,127,.45)":"rgba(255,77,109,.45)";
       ctx.fillRect(x(i)-bodyW/2,padT+plotH+volH-h,bodyW,h);
     });
   }
   /* Candles + wicks */
-  candles.forEach((c,i)=>{
+  vis.forEach((c,vi)=>{const i=visStart+vi;
     const up=c.c>=c.o, col=up?"#35E07F":"#FF4D6D";
     ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=1;
     ctx.beginPath();ctx.moveTo(x(i),y(c.h));ctx.lineTo(x(i),y(c.l));ctx.stroke();
@@ -1562,8 +1587,9 @@ function drawCandles(id){
     const bh=Math.max(3,bot-top);
     ctx.fillRect(x(i)-bodyW/2,top-(bh-(bot-top))/2,bodyW,bh);
   });
-  /* Last price dashed line + tag */
-  const last=candles[candles.length-1], ly=y(last.c);
+  ctx.restore();
+  /* Last price dashed line + tag (only when last candle is in view) */
+  const last=candles[candles.length-1], ly=Math.max(padT,Math.min(padT+plotH,y(last.c)));
   const lastUp=last.c>=last.o, lastCol=lastUp?"#35E07F":"#FF4D6D";
   ctx.strokeStyle=lastCol;ctx.setLineDash([4,4]);ctx.lineWidth=1;
   ctx.beginPath();ctx.moveTo(padL,ly);ctx.lineTo(padL+plotW,ly);ctx.stroke();
@@ -1577,14 +1603,14 @@ function drawCandles(id){
   ctx.fillText(tag,padL+plotW+7,ly+3.5);
   /* Time axis */
   ctx.fillStyle="#9DB8A8";ctx.font="700 10px system-ui,sans-serif";
-  const ticks=[0,Math.floor(candles.length/3),Math.floor(candles.length*2/3),candles.length-1];
+  const ticks=[visStart,visStart+Math.floor(vis.length/3),visStart+Math.floor(vis.length*2/3),visEnd-1];
   [...new Set(ticks)].forEach(i=>{
-    ctx.textAlign=i===0?"left":i===candles.length-1?"right":"center";
+    ctx.textAlign=i===visStart?"left":i===visEnd-1?"right":"center";
     ctx.fillText(candleTimeLabel(candles[i].t,st.range),
       Math.min(padL+plotW,Math.max(padL,x(i))),cssH-6);
   });
   /* Crosshair */
-  if(st.hover>=0&&st.hover<candles.length){
+  if(st.hover>=visStart&&st.hover<visEnd){
     const hx=x(st.hover);
     ctx.strokeStyle="rgba(255,255,255,.45)";ctx.setLineDash([3,3]);
     ctx.beginPath();ctx.moveTo(hx,padT);ctx.lineTo(hx,padT+plotH+volH);ctx.stroke();
@@ -1624,7 +1650,7 @@ async function loadCandleData(id){
     const token=tokenBy(st.symbol);
     const candles=await fetchCandles(token,st.range);
     if(candleCharts[id]!==st)return;
-    st.candles=candles; st.loadedRange=st.range;
+    st.candles=candles; st.loadedRange=st.range; st.view=null;
     const last=candles[candles.length-1];
     if(last&&token.price==null)token.price=last.c;
   }catch(e){ /* keep seed candles; live poll may still update */ }
@@ -1633,7 +1659,7 @@ async function loadCandleData(id){
 }
 function setCandleRange(id,range){
   const st=candleCharts[id]; if(!st||!CANDLE_RANGES[range])return;
-  st.range=range; st.hover=-1; hideCandleTip(id);
+  st.range=range; st.hover=-1; st.view=null; hideCandleTip(id);
   document.querySelectorAll('[data-crange^="'+id+':"]').forEach(b=>
     b.classList.toggle("on",b.dataset.crange===id+":"+range));
   if(id==="homeCandle"){
@@ -1652,8 +1678,9 @@ function candlePointer(id,ev){
   const rect=el.getBoundingClientRect();
   const px=(ev.touches?ev.touches[0].clientX:ev.clientX)-rect.left;
   const padL=6,padR=58,plotW=rect.width-padL-padR;
+  const view=candleView(st);
   const idx=Math.max(0,Math.min(st.candles.length-1,
-    Math.floor((px-padL)/plotW*st.candles.length)));
+    Math.floor(view.start+(px-padL)/plotW*view.count)));
   st.hover=idx; drawCandles(id);
   const c=st.candles[idx];
   const tip=document.querySelector('[data-candle-tip="'+id+'"]');
@@ -1694,11 +1721,49 @@ function mountCandleChart(id){
   if(!st||!el)return;
   if(el.dataset.mounted!==id){
     el.dataset.mounted=id;
-    el.addEventListener("pointermove",ev=>candlePointer(id,ev));
-    el.addEventListener("pointerdown",ev=>candlePointer(id,ev));
-    el.addEventListener("pointerleave",()=>{st.hover=-1;hideCandleTip(id);drawCandles(id);});
-    el.addEventListener("touchmove",ev=>candlePointer(id,ev),{passive:true});
-    el.addEventListener("touchend",()=>{st.hover=-1;hideCandleTip(id);drawCandles(id);},{passive:true});
+    let drag=null,pinch=null,lastTap=0;
+    el.addEventListener("wheel",ev=>{
+      ev.preventDefault();
+      const r=el.getBoundingClientRect(),padL=6,plotW=r.width-padL-58;
+      const frac=Math.max(0,Math.min(1,(ev.clientX-r.left-padL)/plotW));
+      candleZoomAt(id,frac,Math.exp(ev.deltaY*0.0016));
+    },{passive:false});
+    el.addEventListener("dblclick",ev=>{ev.preventDefault();candleResetView(id);});
+    el.addEventListener("pointerdown",ev=>{
+      if(ev.pointerType==="mouse"){drag={x:ev.clientX,moved:false};el.setPointerCapture&&el.setPointerCapture(ev.pointerId);}
+      candlePointer(id,ev);
+    });
+    el.addEventListener("pointermove",ev=>{
+      if(drag&&ev.pointerType==="mouse"){
+        const dx=ev.clientX-drag.x;
+        if(Math.abs(dx)>2){drag.moved=true;el.classList.add("dragging");hideCandleTip(id);
+          const r=el.getBoundingClientRect(),plotW=r.width-64,v=candleView(st);
+          v.start-=dx/plotW*v.count;candleView(st);drag.x=ev.clientX;drawCandles(id);return;}
+      }
+      candlePointer(id,ev);
+    });
+    const endDrag=ev=>{drag=null;el.classList.remove("dragging");
+      if(ev.pointerType==="touch"){const now=Date.now();
+        if(now-lastTap<320){candleResetView(id);lastTap=0;}else lastTap=now;}};
+    el.addEventListener("pointerup",endDrag);
+    el.addEventListener("pointercancel",endDrag);
+    el.addEventListener("pointerleave",()=>{if(!drag){st.hover=-1;hideCandleTip(id);drawCandles(id);}});
+    el.addEventListener("touchstart",ev=>{
+      if(ev.touches.length===2){pinch={d:Math.hypot(ev.touches[0].clientX-ev.touches[1].clientX,ev.touches[0].clientY-ev.touches[1].clientY)};hideCandleTip(id);}
+    },{passive:true});
+    el.addEventListener("touchmove",ev=>{
+      if(ev.touches.length===2&&pinch){
+        ev.preventDefault();
+        const d=Math.hypot(ev.touches[0].clientX-ev.touches[1].clientX,ev.touches[0].clientY-ev.touches[1].clientY);
+        const r=el.getBoundingClientRect(),cx=(ev.touches[0].clientX+ev.touches[1].clientX)/2;
+        const frac=Math.max(0,Math.min(1,(cx-r.left-6)/(r.width-64)));
+        if(d>0&&pinch.d>0)candleZoomAt(id,frac,pinch.d/d);
+        pinch.d=d;return;
+      }
+      candlePointer(id,ev);
+    },{passive:false});
+    el.addEventListener("touchend",ev=>{if(ev.touches.length<2)pinch=null;
+      st.hover=-1;hideCandleTip(id);drawCandles(id);},{passive:true});
   }
   drawCandles(id); candleHeaderUpdate(id,false);
   if(st.loadedRange!==st.range&&!st.loading)loadCandleData(id);
