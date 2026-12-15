@@ -324,7 +324,7 @@ const CONFIG = {
   // Paste the Privy app ID here to turn on real email-code + Google sign-in
   // with an embedded Solana wallet. Until then those buttons say plainly
   // that sign-in is not connected yet — they never fake a login.
-  PRIVY_APP_ID: "",
+  PRIVY_APP_ID: "cmxo5sip1000i0glahuhojwnq",
   // Supabase project (profiles, published trades, copy settings).
   // Use the public anon key only — never a service-role key in the browser.
   SUPABASE_URL: "",
@@ -614,7 +614,7 @@ function showCodeStep(email,onDone){
     if(!/^\d{6}$/.test(code)){ toast("Enter the full 6-digit code."); return; }
     btn.disabled=true;
     try{ await onDone(code); }
-    catch(e){ toast(e&&e.userMessage?e.userMessage:"That code did not work. Check it and try again."); }
+    catch(e){ toast(e&&e.userMessage?e.userMessage:"That code did not work: "+privyErrorText(e)); }
     finally{ btn.disabled=false; }
   }; }
   const first=$("code0"); if(first) first.focus();
@@ -632,24 +632,43 @@ function finishSignIn(profile,kind){
 }
 
 /* ---------- Privy (real email code + Google + embedded wallet) ----------
-   Active only when CONFIG.PRIVY_APP_ID is set. Without it, the buttons
-   below say plainly that sign-in is not connected yet. */
-let privyClient=null, privyLoading=null;
+   @privy-io/js-sdk-core (vanilla JS SDK) loaded from esm.sh.
+   Flow per Privy docs (docs.privy.io/recipes/core-js) and the official
+   privy-vanilla-starter example: create client -> initialize() ->
+   mount secure iframe + setMessagePoster/onMessage -> auth methods. */
+let privyClient=null, privyLoading=null, privyMod=null;
+const PRIVY_EMBEDDED={ethereum:{createOnLogin:"user-without-wallets"},solana:{createOnLogin:"user-without-wallets"}};
 async function loadPrivy(){
   if(!CONFIG.PRIVY_APP_ID) return null;
   if(privyClient) return privyClient;
   if(!privyLoading){
     privyLoading=(async()=>{
-      const mod=await import("https://esm.sh/@privy-io/js-sdk-core");
-      const Privy=mod.default||mod.Privy;
+      privyMod=await import("https://esm.sh/@privy-io/js-sdk-core@0.82.1");
+      const Privy=privyMod.default;
       if(!Privy) throw new Error("Privy SDK did not load");
-      let storage;
-      try{ if(mod.LocalStorage) storage=new mod.LocalStorage(); }catch(e){}
-      privyClient=new Privy({appId:CONFIG.PRIVY_APP_ID,storage:storage});
-      return privyClient;
-    })();
+      const client=new Privy({appId:CONFIG.PRIVY_APP_ID,storage:new privyMod.LocalStorage()});
+      await client.initialize();
+      const iframe=document.createElement("iframe");
+      iframe.src=client.embeddedWallet.getURL();
+      iframe.style.display="none";
+      iframe.setAttribute("aria-hidden","true");
+      document.body.appendChild(iframe);
+      client.setMessagePoster(iframe.contentWindow);
+      window.addEventListener("message",(e)=>{
+        if(e.source!==iframe.contentWindow) return;
+        let data=e.data;
+        if(typeof data==="string"){ try{ data=JSON.parse(data); }catch(err){ return; } }
+        client.embeddedWallet.onMessage(data);
+      });
+      privyClient=client;
+      return client;
+    })().catch(e=>{ privyLoading=null; throw e; });
   }
   return privyLoading;
+}
+function privyErrorText(e){
+  const m=e&&(e.message||e.error||e.code);
+  return m?String(m):"unknown error";
 }
 function authNotReady(title,msg){
   openModal(modalHead(title,"")
@@ -658,46 +677,53 @@ function authNotReady(title,msg){
     +'<button class="btn primary block" onclick="closeModal();importWallet()">Import wallet instead</button>'
     +'<button class="btn ghost block" onclick="closeModal()">Back</button>');
 }
-function findSolanaAddress(obj,depth){
-  if(!obj||depth>5) return "";
-  if(typeof obj==="string") return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(obj)?obj:"";
-  if(Array.isArray(obj)){ for(const v of obj){ const a=findSolanaAddress(v,depth+1); if(a) return a; } return ""; }
-  if(typeof obj==="object"){
-    const keys=Object.keys(obj);
-    for(const k of keys){ if(/solana/i.test(String(obj[k]&&obj[k].chainType||obj[k]&&obj[k].chain_type||""))){ const a=findSolanaAddress(obj[k].address||obj[k],depth+1); if(a) return a; } }
-    for(const k of ["address","walletAddress","publicKey","solanaAddress"]){ const a=findSolanaAddress(obj[k],depth+1); if(a) return a; }
-    for(const k of keys){ const a=findSolanaAddress(obj[k],depth+1); if(a) return a; }
-  }
-  return "";
+function privyLinked(user,type){
+  const list=(user&&user.linked_accounts)||[];
+  return list.find(a=>a&&a.type===type)||null;
 }
-async function privyEmbeddedAddress(client,result){
-  let addr=findSolanaAddress(result,0);
-  if(addr) return addr;
-  const ew=client&&(client.embeddedWallet||client.embeddedWallets);
-  if(ew){
-    for(const fn of ["create","createWallet","getOrCreate"]){
-      if(typeof ew[fn]==="function"){
-        try{ const r=await ew[fn]({chainType:"solana"}); addr=findSolanaAddress(r,0); if(addr) return addr; }catch(e){}
-        try{ const r=await ew[fn]("solana"); addr=findSolanaAddress(r,0); if(addr) return addr; }catch(e){}
-      }
-    }
-    if(typeof ew.get==="function"){ try{ addr=findSolanaAddress(await ew.get(),0); if(addr) return addr; }catch(e){} }
+function privySolanaAddress(user){
+  if(!user) return "";
+  if(privyMod&&typeof privyMod.getUserEmbeddedSolanaWallet==="function"){
+    try{ const w=privyMod.getUserEmbeddedSolanaWallet(user); if(w&&w.address) return w.address; }catch(e){}
   }
-  return "";
+  const list=user.linked_accounts||[];
+  const w=list.find(a=>a&&a.type==="wallet"&&a.chain_type==="solana"&&a.wallet_client_type==="privy")
+       || list.find(a=>a&&a.type==="wallet"&&a.chain_type==="solana");
+  return (w&&w.address)||"";
+}
+async function privyEnsureSolanaWallet(client,sessionUser){
+  let addr=privySolanaAddress(sessionUser);
+  if(addr) return addr;
+  const created=await client.embeddedWallet.createSolana();
+  addr=privySolanaAddress(created&&created.user);
+  if(!addr){
+    const fresh=await client.user.get();
+    addr=privySolanaAddress(fresh&&fresh.user);
+  }
+  return addr;
+}
+async function finishPrivySignIn(client,session,profile,kind){
+  const privyUser=(session&&session.user)||session;
+  if(!privyUser) throw new Error("Privy did not return a user");
+  const addr=await privyEnsureSolanaWallet(client,privyUser);
+  if(!addr){ const err=new Error("wallet"); err.userMessage="Signed in, but your Solana wallet could not be created yet. Please try again."; throw err; }
+  const emailAcct=privyLinked(privyUser,"email");
+  const googleAcct=privyLinked(privyUser,"google_oauth");
+  const email=(emailAcct&&emailAcct.address)||(googleAcct&&googleAcct.email)||(profile&&profile.email)||"";
+  const name=(profile&&profile.name)||(googleAcct&&googleAcct.name)||(email?email.split("@")[0].replace(/[._-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase()):"Favour");
+  const username=(profile&&profile.username)||(email?email.split("@")[0].toLowerCase():"favour");
+  if(user&&wallet&&wallet.address===addr){ refreshWalletBalances(); return; }
+  const saved=store.get("profile:"+addr,null);
+  finishSignIn(Object.assign({},saved||{},{name:(saved&&saved.name)||name,username:(saved&&saved.username)||username,email:email,walletAddress:addr}),kind);
+  store.set("profile:"+addr,{name:user.name,username:user.username});
 }
 async function privyEmailFlow(email,profile){
   const client=await loadPrivy();
-  const emailAuth=client&&client.auth&&client.auth.email;
-  if(!emailAuth||typeof emailAuth.sendCode!=="function") throw new Error("Privy email sign-in is not available");
-  await emailAuth.sendCode(email);
+  await client.auth.email.sendCode(email);
+  toast("Code sent to "+email+". Check your inbox.");
   showCodeStep(email,async(code)=>{
-    let result;
-    if(typeof emailAuth.loginWithCode==="function") result=await emailAuth.loginWithCode({email:email,code:code});
-    else if(typeof emailAuth.loginWithCode==="undefined"&&typeof emailAuth.verifyCode==="function") result=await emailAuth.verifyCode({email:email,code:code});
-    else throw new Error("Privy code check is not available");
-    const addr=await privyEmbeddedAddress(client,result);
-    if(!addr){ const err=new Error("wallet"); err.userMessage="Signed in, but your Solana wallet could not be created yet. Please try again."; throw err; }
-    finishSignIn(Object.assign({},profile,{email:email,walletAddress:addr}),"email");
+    const session=await client.auth.email.loginWithCode(email,code,undefined,PRIVY_EMBEDDED);
+    await finishPrivySignIn(client,session,Object.assign({},profile,{email:email}),"email");
   });
 }
 async function startLogin(){
@@ -707,10 +733,12 @@ async function startLogin(){
     authNotReady("Email sign-in","Email codes are not connected yet — sign-in backend is being set up.");
     return;
   }
+  const btn=$("liBtn"); if(btn) btn.disabled=true;
   try{
     const name=email.split("@")[0].replace(/[._-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase());
     await privyEmailFlow(email,{name:name||"Favour",username:email.split("@")[0].toLowerCase()});
-  }catch(e){ toast("Could not send the email code. Check your connection and try again."); }
+  }catch(e){ toast("Could not send the email code: "+privyErrorText(e)); }
+  finally{ if(btn) btn.disabled=false; }
 }
 async function startSignup(){
   const name=(($("suName")||{}).value||"").trim();
@@ -724,8 +752,10 @@ async function startSignup(){
     authNotReady("Create account","Email codes are not connected yet — sign-in backend is being set up.");
     return;
   }
+  const btn=$("suBtn"); if(btn) btn.disabled=true;
   try{ await privyEmailFlow(email,{name:name,username:uname}); }
-  catch(e){ toast("Could not send the email code. Check your connection and try again."); }
+  catch(e){ toast("Could not send the email code: "+privyErrorText(e)); }
+  finally{ if(btn) btn.disabled=false; }
 }
 async function googleSignIn(){
   if(!CONFIG.PRIVY_APP_ID){
@@ -734,34 +764,39 @@ async function googleSignIn(){
   }
   try{
     const client=await loadPrivy();
-    const oauth=client&&client.auth&&client.auth.oauth;
-    if(!oauth) throw new Error("Privy Google sign-in is not available");
-    if(typeof oauth.getURL==="function"){
-      const r=await oauth.getURL({provider:"google",redirectTo:location.href});
-      const url=(r&&(r.url||r))||"";
-      if(url){ location.href=url; return; }
-    }
-    if(typeof oauth.login==="function"){ await oauth.login({provider:"google"}); return; }
-    throw new Error("Privy Google sign-in is not available");
-  }catch(e){ toast("Google sign-in could not start. Continue with email instead."); }
+    const redirectURI=location.origin+location.pathname;
+    const result=await client.auth.oauth.generateURL("google",redirectURI);
+    const url=result&&result.url;
+    if(!url) throw new Error("Privy did not return a Google sign-in link");
+    location.href=url;
+  }catch(e){ toast("Google sign-in could not start: "+privyErrorText(e)); }
 }
 async function initPrivySession(){
-  if(!CONFIG.PRIVY_APP_ID||user) return;
+  if(!CONFIG.PRIVY_APP_ID) return;
+  const params=new URLSearchParams(location.search);
+  const oauthCode=params.get("code"), oauthState=params.get("state");
   try{
     const client=await loadPrivy();
-    let result=null;
-    if(client&&client.user&&typeof client.user.get==="function") result=await client.user.get();
-    else if(client&&typeof client.getUser==="function") result=await client.getUser();
-    const u=result&&(result.user||result);
-    if(u&&(u.id||u.email)){
-      const email=(u.email&&u.email.address)||u.email||"";
-      const addr=await privyEmbeddedAddress(client,result);
-      if(!addr) return;
-      finishSignIn({name:u.name||(email?email.split("@")[0]:"Favour"),
-        username:email?email.split("@")[0].toLowerCase():"favour",email:email,
-        walletAddress:addr},"google");
+    if(oauthCode&&oauthState){
+      const session=await client.auth.oauth.loginWithCode(oauthCode,oauthState,undefined,undefined,"login-or-sign-up",{embedded:PRIVY_EMBEDDED});
+      history.replaceState(null,"",location.pathname);
+      await finishPrivySignIn(client,session,{},"google");
+      return;
     }
-  }catch(e){ /* no Privy session yet */ }
+    if(user&&wallet&&(wallet.kind==="imported"||wallet.kind==="connected")) return;
+    const result=await client.user.get();
+    const privyUser=result&&result.user;
+    if(privyUser){
+      const emailAcct=privyLinked(privyUser,"email");
+      const googleAcct=privyLinked(privyUser,"google_oauth");
+      await finishPrivySignIn(client,{user:privyUser},{},googleAcct&&!emailAcct?"google":"email");
+    }
+  }catch(e){
+    if(oauthCode&&oauthState){
+      history.replaceState(null,"",location.pathname);
+      toast("Google sign-in did not finish: "+privyErrorText(e));
+    }
+  }
 }
 function isMobileDevice(){
   return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent||"")||window.innerWidth<=900;
@@ -827,7 +862,11 @@ function doImport(){
     setTimeout(()=>{ toast("Link your email in Settings to secure your account."); goPage("settings"); },600);
   } else finishSignIn(user,"imported");
 }
-function logOut(){ user=null; importedSecretKey=null; saveAll(); authMode="login"; renderAuth(); toast("Logged out. Your wallet stays safe."); }
+async function logOut(){
+  try{ const client=await loadPrivy(); if(client) await client.auth.logout(); }catch(e){}
+  user=null; wallet=null; importedSecretKey=null; holdings={}; activity=[];
+  saveAll(); authMode="login"; renderAuth(); toast("Logged out. Your wallet stays safe.");
+}
 
 /* ---------- Shell ---------- */
 const NAV=[["home","Home"],["chat","Chat"],["bots","Bots"],["wallet","Wallet"],["markets","Markets"],["settings","Settings"]];
