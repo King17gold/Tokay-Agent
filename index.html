@@ -2741,6 +2741,8 @@ async function renderAgentAction(a){
     if(a.volume_24h_usd!=null) token.volume=a.volume_24h_usd;
     if(a.image) token.image=a.image;
     addCard(chartCardHtml(token,(a.points&&a.points.length>1)?a.points:[token.price,token.price],a.label||((a.days||7)+"D")));
+  }else if(a.type==="token_details"){
+    addCard(tokenDetailsCardHtml(a));
   }else if(a.type==="payment_link"){
     await refreshMarkets();
     const link=makePaymentLink(Number(a.amount)||0,a.currency==="USD"?"USD":"NGN",a.description||"");
@@ -3011,6 +3013,30 @@ async function explainToken(symbol,label){
   if(typing) typing.remove();
   syncChatHtml();
 }
+function tokenDetailsCardHtml(a){
+  const soc=a.socials||{};
+  const links=[["Website",soc.website],["X",soc.twitter],["Telegram",soc.telegram],
+    ["Discord",soc.discord],["GitHub",soc.github],["Reddit",soc.reddit]]
+    .filter(x=>x[1]&&/^https?:\/\//i.test(x[1]));
+  const stat=(label,val)=>val==null||val===""?"":'<div class="stat" style="background:rgba(255,255,255,.55)"><small style="color:#4A6B58">'+label+'</small><b style="color:#123527">'+val+'</b></div>';
+  const chg=a.change_24h_pct;
+  return '<div class="plancard"><h4>'+(a.image?'<img src="'+esc(a.image)+'" alt="" style="width:22px;height:22px;border-radius:50%;vertical-align:-5px;margin-right:7px">':"")
+    +esc(a.name||a.symbol||"Token")+(a.symbol?' <span style="opacity:.65">'+esc(a.symbol)+'</span>':"")+'</h4>'
+    +'<p><b>'+fmtPrice(a.price_usd)+'</b>'+(chg!=null?' <span class="'+pctClass(chg)+'">'+pct(chg)+' 24h</span>':"")
+    +(a.dex?' · '+esc(a.dex):"")+'</p>'
+    +'<div class="statgrid">'
+    +stat("24H VOLUME",a.volume_24h_usd!=null?fmtBig(a.volume_24h_usd):null)
+    +stat("LIQUIDITY",a.liquidity_usd!=null?fmtBig(a.liquidity_usd):null)
+    +stat("FDV",a.fdv_usd!=null?fmtBig(a.fdv_usd):null)
+    +stat("MARKET CAP",a.market_cap_usd!=null?fmtBig(a.market_cap_usd):null)
+    +'</div>'
+    +(a.ca?'<p style="word-break:break-all;margin-top:10px"><small>CONTRACT ADDRESS (CA)</small><br>'+esc(a.ca)+'</p>':"")
+    +(links.length?'<div class="btnrow">'+links.map(x=>'<a class="btn ghost" style="text-align:center;text-decoration:none" href="'+esc(x[1])+'" target="_blank" rel="noopener noreferrer">'+x[0]+'</a>').join("")+'</div>'
+      :'<p style="margin-top:10px">Socials not listed on CoinGecko.</p>')
+    +(a.ca?'<div class="btnrow"><button class="btn" onclick="copyText(\''+esc(a.ca)+'\')">Copy CA</button></div>':"")
+    +'<p style="margin-top:10px;opacity:.75"><small>Source: '+esc(a.source||"CoinGecko")+'</small></p></div>';
+}
+
 function paymentCardHtml(link){
   window._payLinks=window._payLinks||{}; window._payLinks[link.qrId]=link;
   const rateLine=link.currency==="NGN"

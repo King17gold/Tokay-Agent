@@ -127,6 +127,87 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+const CA_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+function isCA(v: string): boolean { return CA_RE.test(String(v || "").trim()); }
+function stripHtml(v: unknown): string {
+  return String(v ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+function firstUrl(v: unknown): string | null {
+  const arr = Array.isArray(v) ? v : [v];
+  for (const x of arr) {
+    const u = String(x || "").trim();
+    if (/^https?:\/\//i.test(u)) return u;
+  }
+  return null;
+}
+function socialsFromCoin(coin: any): Record<string, string | null> {
+  const l = coin?.links ?? {};
+  const twitter = String(l.twitter_screen_name || "").trim();
+  const telegram = String(l.telegram_channel_identifier || "").trim();
+  const chats = (Array.isArray(l.chat_url) ? l.chat_url : [])
+    .map((u: any) => String(u || "")).filter(Boolean);
+  return {
+    website: firstUrl(l.homepage),
+    twitter: twitter ? `https://x.com/${twitter.replace(/^@/, "")}` : null,
+    telegram: telegram ? `https://t.me/${telegram.replace(/^@/, "")}` : null,
+    discord: chats.find((u: string) => /discord/i.test(u)) ?? firstUrl(chats),
+    github: firstUrl(l.repos_url?.github),
+    reddit: firstUrl(l.subreddit_url),
+  };
+}
+function hasSocials(soc: Record<string, string | null>): boolean {
+  return Object.values(soc).some(Boolean);
+}
+// CoinGecko first: Crypto API + CoinGecko On-chain DEX API. The
+// on-chain endpoints mirror GeckoTerminal (CoinGecko's onchain API);
+// try CoinGecko host first, fall back to GeckoTerminal host only.
+async function cgOnchain(path: string): Promise<any> {
+  try { return await cg(`/onchain${path}`); }
+  catch (_e) { return await gt(path); }
+}
+function parsePools(j: any): any[] {
+  const included: Record<string, any> = {};
+  for (const inc of (j?.included ?? []) as any[]) included[inc.id] = inc;
+  return ((j?.data ?? []) as any[]).map((pool) => {
+    const a = pool.attributes ?? {};
+    const dexId = pool.relationships?.dex?.data?.id;
+    const baseId = pool.relationships?.base_token?.data?.id;
+    const quoteId = pool.relationships?.quote_token?.data?.id;
+    const strip = (id: any) => String(id || "").replace(/^solana_/, "");
+    return {
+      name: a.name ?? null,
+      pool_address: a.address ?? strip(pool.id) ?? null,
+      dex: dexId ? (included[dexId]?.attributes?.name ?? strip(dexId)) : null,
+      base_token_address: strip(baseId) || null,
+      base_symbol: included[baseId]?.attributes?.symbol ?? null,
+      quote_symbol: String(included[quoteId]?.attributes?.symbol || "").toUpperCase() || null,
+      price_usd: num(a.base_token_price_usd),
+      change_1h_pct: num(a.price_change_percentage?.h1),
+      change_24h_pct: num(a.price_change_percentage?.h24),
+      liquidity_usd: num(a.reserve_in_usd),
+      volume_24h_usd: num(a.volume_usd?.h24),
+      fdv_usd: num(a.fdv_usd),
+      market_cap_usd: num(a.market_cap_usd),
+    };
+  }).sort((a, b) => (b.liquidity_usd ?? 0) - (a.liquidity_usd ?? 0));
+}
+function thesisInputs(d: Record<string, any>): Record<string, unknown> {
+  const vol = num(d.volume_24h_usd), liq = num(d.liquidity_usd);
+  return {
+    volume_to_liquidity_ratio: vol != null && liq ? Math.round((vol / liq) * 100) / 100 : null,
+    momentum_24h_pct: d.change_24h_pct ?? null,
+    liquidity_read: liq == null ? "unknown"
+      : liq < 10000 ? "very low — high rug/slippage risk"
+      : liq < 50000 ? "low — swings hard on small trades"
+      : liq < 250000 ? "moderate — tradable but thin"
+      : "healthier for a Solana DEX token",
+  };
+}
+async function coinSocials(coinId: string): Promise<{coin:any, socials:Record<string,string|null>}> {
+  const coin = await cg(`/coins/${encodeURIComponent(coinId)}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=false`);
+  return { coin, socials: socialsFromCoin(coin) };
+}
+
 type Action = Record<string, unknown>;
 
 // Execute one tool call. Returns the JSON handed back to Gemini as the
@@ -211,30 +292,16 @@ async function runTool(
           change_24h_pct:
             it.data?.price_change_percentage_24h?.usd ?? null,
           market_cap_rank: it.market_cap_rank ?? null,
+          coin_id: it.id ?? null,
         };
       });
       return { coins, source: "CoinGecko trending search" };
     }
     case "dex_hot": {
-      const j = await gt(
+      const j = await cgOnchain(
         "/networks/solana/trending_pools?include=base_token,quote_token,dex",
       );
-      const included: Record<string, any> = {};
-      for (const inc of (j?.included ?? []) as any[]) included[inc.id] = inc;
-      const pools = ((j?.data ?? []) as any[])
-        .map((p) => {
-          const a = p.attributes ?? {};
-          const quoteId = p.relationships?.quote_token?.data?.id;
-          const quote = quoteId ? included[quoteId]?.attributes?.symbol : "";
-          return {
-            name: a.name,
-            quote_symbol: String(quote || "").toUpperCase(),
-            price_usd: num(a.base_token_price_usd),
-            change_24h_pct: num(a.price_change_percentage?.h24),
-            liquidity_usd: num(a.reserve_in_usd),
-            volume_24h_usd: num(a.volume_usd?.h24),
-          };
-        })
+      const pools = parsePools(j)
         .filter((p) =>
           ["SOL", "WSOL", "USDC", "USDT"].includes(p.quote_symbol) ||
           /\/(SOL|WSOL|USDC|USDT)\b/i.test(p.name || "")
@@ -243,8 +310,8 @@ async function runTool(
         .slice(0, 5);
       return {
         pools,
-        source: "CoinGecko on-chain (GeckoTerminal)",
-        warning: "Trending is not a safety signal.",
+        source: "CoinGecko On-chain DEX API",
+        warning: "Trending is not a safety signal. Each pool includes base_token_address (the CA) — use token_details with that CA for follow-ups about CA, socials or thesis. Never say you do not have the CA.",
       };
     }
     case "token_safety": {
@@ -261,9 +328,9 @@ async function runTool(
           };
         }
       }
-      const j = await gt(
+      const j = await cgOnchain(
         `/networks/solana/tokens/${encodeURIComponent(mint)}/pools` +
-          `?include=dex&page=1`,
+          `?include=dex,base_token,quote_token&page=1`,
       );
       const included: Record<string, any> = {};
       for (const inc of (j?.included ?? []) as any[]) included[inc.id] = inc;
@@ -308,8 +375,104 @@ async function runTool(
         read,
         limits:
           "Liquidity-only check. Holders, mint authority and contract are NOT checked. Not a safety guarantee.",
-        source: "CoinGecko on-chain (GeckoTerminal)",
+        source: "CoinGecko On-chain DEX API",
+        ca: mint,
       };
+    }
+    case "token_details": {
+      const query = String(args.query || args.symbol || args.mint || "").trim();
+      if (!query) return { error: "Ask the user for a token symbol, name, or Solana contract address (CA)." };
+      // --- Contract address path: CoinGecko On-chain DEX API ---
+      if (isCA(query)) {
+        const ca = query;
+        let tokenAttrs: any = null, coinId = "";
+        try {
+          const tj = await cgOnchain(`/networks/solana/tokens/${encodeURIComponent(ca)}`);
+          tokenAttrs = tj?.data?.attributes ?? null;
+          coinId = String(tokenAttrs?.coingecko_coin_id || "");
+        } catch (_e) { /* pools below may still resolve it */ }
+        const pj = await cgOnchain(
+          `/networks/solana/tokens/${encodeURIComponent(ca)}/pools?include=dex,base_token,quote_token&page=1`,
+        );
+        const pools = parsePools(pj);
+        const top = pools[0] ?? null;
+        if (!tokenAttrs && !top) {
+          return { ca, found: false, source: "CoinGecko On-chain DEX API",
+            read: "CoinGecko has no Solana token/pool for this CA. It may be brand new, on another chain, or a wrong address. Do not invent details." };
+        }
+        let socials: Record<string, string | null> = { website:null, twitter:null, telegram:null, discord:null, github:null, reddit:null };
+        let categories: string[] = [], description = "";
+        if (coinId) {
+          try {
+            const got = await coinSocials(coinId);
+            socials = got.socials;
+            categories = got.coin?.categories ?? [];
+            description = stripHtml(got.coin?.description?.en).slice(0, 300);
+          } catch (_e) { /* socials stay not-listed */ }
+        }
+        const details: Record<string, any> = {
+          name: tokenAttrs?.name ?? top?.base_symbol ?? null,
+          symbol: String(tokenAttrs?.symbol ?? top?.base_symbol ?? "").toUpperCase() || null,
+          ca, contract_address: ca, coin_id: coinId || null,
+          image: tokenAttrs?.image_url ?? null,
+          price_usd: num(tokenAttrs?.price_usd) ?? top?.price_usd ?? null,
+          change_24h_pct: top?.change_24h_pct ?? null,
+          change_1h_pct: top?.change_1h_pct ?? null,
+          volume_24h_usd: num(tokenAttrs?.volume_usd?.h24) ?? top?.volume_24h_usd ?? null,
+          liquidity_usd: num(tokenAttrs?.total_reserve_in_usd) ?? top?.liquidity_usd ?? null,
+          fdv_usd: num(tokenAttrs?.fdv_usd) ?? top?.fdv_usd ?? null,
+          market_cap_usd: num(tokenAttrs?.market_cap_usd) ?? top?.market_cap_usd ?? null,
+          dex: top?.dex ?? null, pool_name: top?.name ?? null,
+          pool_address: top?.pool_address ?? null,
+          pools_found: pools.length, categories, description: description || null,
+          socials, socials_listed: hasSocials(socials),
+          source: "CoinGecko On-chain DEX API" + (coinId ? " + CoinGecko Crypto API" : ""),
+        };
+        details.thesis_inputs = thesisInputs(details);
+        actions.push({ type: "token_details", ...details });
+        return { ...details,
+          note: "A token details card with copy-CA and social links is shown under your reply. Give the market thesis from thesis_inputs. Socials not listed means CoinGecko has none — say that, never invent links." };
+      }
+      // --- Symbol / name path: CoinGecko Crypto API ---
+      const resolved = await resolveCoin(query);
+      const { coin, socials } = await coinSocials(resolved.id);
+      const md = coin?.market_data ?? {};
+      const mint = String(coin?.platforms?.solana || resolved.mint || "");
+      let top: any = null, poolsFound = 0;
+      if (mint && isCA(mint)) {
+        try {
+          const pj = await cgOnchain(
+            `/networks/solana/tokens/${encodeURIComponent(mint)}/pools?include=dex,base_token,quote_token&page=1`,
+          );
+          const pools = parsePools(pj);
+          top = pools[0] ?? null; poolsFound = pools.length;
+        } catch (_e) { /* DEX data optional for listed coins */ }
+      }
+      const details: Record<string, any> = {
+        name: coin?.name ?? resolved.symbol,
+        symbol: String(coin?.symbol || resolved.symbol).toUpperCase(),
+        ca: mint || null, contract_address: mint || null,
+        coin_id: resolved.id,
+        image: coin?.image?.small ?? coin?.image?.thumb ?? null,
+        price_usd: num(md.current_price?.usd) ?? top?.price_usd ?? null,
+        change_24h_pct: num(md.price_change_percentage_24h) ?? top?.change_24h_pct ?? null,
+        change_7d_pct: num(md.price_change_percentage_7d) ?? null,
+        volume_24h_usd: num(md.total_volume?.usd) ?? top?.volume_24h_usd ?? null,
+        liquidity_usd: top?.liquidity_usd ?? null,
+        fdv_usd: num(md.fully_diluted_valuation?.usd) ?? top?.fdv_usd ?? null,
+        market_cap_usd: num(md.market_cap?.usd) ?? top?.market_cap_usd ?? null,
+        market_cap_rank: coin?.market_cap_rank ?? null,
+        dex: top?.dex ?? null, pool_name: top?.name ?? null,
+        pool_address: top?.pool_address ?? null, pools_found: poolsFound,
+        categories: coin?.categories ?? [],
+        description: stripHtml(coin?.description?.en).slice(0, 300) || null,
+        socials, socials_listed: hasSocials(socials),
+        source: "CoinGecko Crypto API" + (top ? " + CoinGecko On-chain DEX API" : ""),
+      };
+      details.thesis_inputs = thesisInputs(details);
+      actions.push({ type: "token_details", ...details });
+      return { ...details,
+        note: "A token details card with copy-CA (if Solana mint known) and social links is shown under your reply. Give the market thesis from thesis_inputs. Socials not listed means CoinGecko has none — say that, never invent links." };
     }
     case "wallet_balance": {
       // The app passes the real RPC balance/holdings in context; the
@@ -434,7 +597,7 @@ const TOOLS = [{
     {
       name: "dex_hot",
       description:
-        "Trending Solana DEX pools with liquidity and 24h volume (CoinGecko on-chain). Use for what's hot on Solana.",
+        "Trending Solana DEX pools with liquidity, 24h volume and each token CA (CoinGecko On-chain DEX API). Use for what's hot on Solana.",
       parameters: { type: "OBJECT", properties: {} },
     },
     {
@@ -450,6 +613,21 @@ const TOOLS = [{
             description: "Solana mint address, if the user pasted one",
           },
         },
+      },
+    },
+    {
+      name: "token_details",
+      description:
+        "Full token details from CoinGecko: name, symbol, contract address (CA), price, 24h change, volume, liquidity, FDV/market cap, biggest DEX pool, categories, description and official social links. Accepts a symbol, a name, or a Solana contract address (CA/mint). Use whenever the user asks for token details, the CA, socials, or a market thesis — including follow-ups like 'what about CA' or 'socials' about a token/pool just discussed (pass that token's CA or symbol).",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          query: {
+            type: "STRING",
+            description: "Token symbol, name, or Solana contract address (base58 CA)",
+          },
+        },
+        required: ["query"],
       },
     },
     {
@@ -511,6 +689,10 @@ function systemPrompt(ctx: Record<string, any>): string {
     "Match the user's energy and length — short question, short answer; only go deep when asked.",
     "Never sound like a template. Vary how you open. No corporate filler, no 'As an AI'.",
     "Use tools for anything live: prices, charts, trending, DEX pools, safety checks, wallet, payment links, trade plans.",
+    "ALL market/token data comes from CoinGecko only: CoinGecko Crypto API and CoinGecko On-chain DEX API. Never suggest DexScreener or any other data source, and label sources as CoinGecko.",
+    "Token details, CA, socials or thesis questions: ALWAYS call token_details (symbol, name, or the CA — dex_hot results include each token's CA, so follow-ups like 'what about CA' or 'socials' use that CA). Never say you do not have the CA when a tool result or the conversation contains it.",
+    "Market thesis format: momentum (24h/1h move), volume-to-liquidity ratio and what it means, liquidity depth, main risks, and what would invalidate the thesis. It is analysis, not financial advice and never a guarantee.",
+    "Socials: only real links returned by CoinGecko via token_details. If socials_listed is false, say socials are not listed on CoinGecko. Never invent a website, X, Telegram or Discord link.",
     "Never invent prices, balances, liquidity or news. If a tool fails, say so plainly and offer the next step.",
     "Explain simply by default; the user can ask for detail.",
     "Risk honesty: leverage can wipe the margin, trending is not safe, liquidity checks are not guarantees. Say it briefly, do not lecture.",
