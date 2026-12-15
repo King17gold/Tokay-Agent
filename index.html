@@ -1997,6 +1997,10 @@ async function drawHomeChart(days){
 <script>
 /* ---------- Chat agent ---------- */
 let pendingAttachment=null, lastChatPlan=null, chatScrollBottomPending=false;
+/* Gemini agent (supabase/functions/agent-chat) conversation memory.
+   Plain-text turns only; cards are re-rendered from actions, not stored. */
+let chatHistory=store.get("chatHistory",[])||[];
+let agentFallbackNoted=false;
 function viewChat(){
   return '<div class="chathead"><div class="onlinewrap">'+logoMark()+'<span class="onlinedot"></span></div>'
     +'<div style="flex:1"><b style="font-size:17px">Tokay Agent</b><div style="color:var(--deep);font-weight:800;font-size:12px">● Online · <span data-live>prices may be delayed</span></div></div>'
@@ -2040,6 +2044,7 @@ function initChat(){
 }
 function newChat(){
   chatStarted=false; chatHtml=""; pendingAttachment=null; lastChatPlan=null;
+  chatHistory=[]; store.set("chatHistory",[]);
   if(window._plans) window._plans={};
   pageScroll.chat=0;
   goPage("chat",true);
@@ -2122,7 +2127,7 @@ function showTyping(){
   const log=$("chatlog"); if(!log) return null;
   const old=$("typingRow"); if(old) old.remove();
   const d=document.createElement("div"); d.className="typing"; d.id="typingRow";
-  d.innerHTML='<div class="miniavatar">'+tMarkSvg+'</div><div class="dots"><i></i><i></i><i></i></div> Tokay Agent is checking live data…';
+  d.innerHTML='<div class="miniavatar">'+tMarkSvg+'</div><div class="dots"><i></i><i></i><i></i></div> Tokay Agent is thinking…';
   log.appendChild(d); scrollChatToBottom(); return d;
 }
 function findTokenIn(text){
@@ -2140,18 +2145,120 @@ async function sendChat(preset){
   if(attachment){ pendingAttachment=null; renderAttachPreview(); }
   updateSendState();
   addUser(text,attachment);
-  if(attachment){
-    const typing0=showTyping();
-    await new Promise(r=>setTimeout(r,350));
-    if(typing0) typing0.remove();
-    addAgent("Image attached. <b>Reading chart images is coming soon</b> — I cannot analyse the picture yet. Tell me the token and timeframe in words and I will pull the live CoinGecko chart and explain it.");
-    if(!text) return;
-  }
   const typing=showTyping();
-  try{ await agentReply(text); }
-  catch(e){ addAgent("Something went wrong checking that. Try again in a moment."); }
+  try{
+    const handled=await geminiReply(text,attachment);
+    if(!handled){
+      /* Agent unreachable or not configured yet: honest note once,
+         then the local intents below keep Chat useful. */
+      if(!agentFallbackNoted){
+        agentFallbackNoted=true;
+        addAgent("<i>Quick note: my full AI brain is not connected yet, so I am answering with my built-in skills for now.</i>");
+      }
+      if(attachment&&!text){
+        addAgent("Image attached. <b>Reading chart images needs the AI brain</b> — tell me the token and timeframe in words and I will pull the live CoinGecko chart and explain it.");
+      }else if(text){
+        await agentReply(text);
+      }
+    }
+  }catch(e){ addAgent("Something went wrong checking that. Try again in a moment."); }
   if(typing) typing.remove();
   syncChatHtml();
+}
+/* ---------- Gemini agent (agent-chat Edge Function) ----------
+   Sends message + history + wallet/settings context with the Privy
+   token. The function runs CoinGecko/GeckoTerminal tools server-side
+   and returns {text, actions}; actions render through the existing
+   chart / payment / trade-plan card builders. Returns false when the
+   agent is unreachable or unconfigured so sendChat can fall back. */
+function agentTextHtml(text){
+  return esc(String(text||"").trim())
+    .replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>")
+    .replace(/`([^`]+)`/g,"<b>$1</b>")
+    .split(/\n{2,}/).map(p=>p.split("\n").map(line=>{
+      const t=line.trim();
+      return /^[-•*]\s+/.test(t)?"• "+t.replace(/^[-•*]\s+/,""):line;
+    }).join("<br>")).join("<br><br>");
+}
+async function renderAgentAction(a){
+  if(!a||!a.type) return;
+  if(a.type==="chart"){
+    let token=TOKENS.find(t=>t.symbol===a.symbol);
+    if(!token){ token=registerToken({symbol:a.symbol,name:a.symbol,id:a.coin_id||a.symbol.toLowerCase(),
+      mint:"",decimals:9,color:"#1B8C6E",price:a.price_usd,base:a.price_usd||1,
+      change:a.change_24h_pct,volume:a.volume_24h_usd,image:a.image||""}); }
+    if(a.price_usd!=null) token.price=a.price_usd;
+    if(a.change_24h_pct!=null) token.change=a.change_24h_pct;
+    if(a.volume_24h_usd!=null) token.volume=a.volume_24h_usd;
+    if(a.image) token.image=a.image;
+    addCard(chartCardHtml(token,(a.points&&a.points.length>1)?a.points:[token.price,token.price],a.label||((a.days||7)+"D")));
+  }else if(a.type==="payment_link"){
+    await refreshMarkets();
+    const link=makePaymentLink(Number(a.amount)||0,a.currency==="USD"?"USD":"NGN",a.description||"");
+    addCard(paymentCardHtml(link));
+    drawQR(link.qrId,link.solanaUrl,196);
+  }else if(a.type==="trade_plan"){
+    await refreshMarkets(); await refreshWalletBalances();
+    let token=TOKENS.find(t=>t.symbol===a.symbol);
+    if(!token){ token=registerToken({symbol:a.symbol,name:a.symbol,id:a.coin_id||a.symbol.toLowerCase(),
+      mint:"",decimals:9,color:"#1B8C6E",price:a.entry_usd,base:a.entry_usd||1,change:null,volume:null,image:a.image||""}); }
+    if(a.entry_usd!=null) token.price=a.entry_usd;
+    if(!(balance>0)){
+      addCard('<div class="plancard"><h4>No funds yet</h4><p>Add SOL or USDC to your wallet and I will size this plan from your real balance.</p><div class="btnrow"><button class="btn" onclick="openAddFunds()">Add funds</button><button class="btn ghost" onclick="goPage(\'wallet\')">Open wallet</button></div></div>');
+      return;
+    }
+    const plan=buildPlan(token,a.side==="short"?"short":"long",
+      Math.min(Number(a.risk_pct)||settings.riskPct,10),
+      Math.min(Number(a.leverage)||settings.maxLev,settings.maxLev),
+      Number(a.tp_pct)||8,Number(a.sl_pct)||3);
+    addCard(planCardHtml(plan));
+  }
+}
+async function geminiReply(text,attachment){
+  if(!sbConfigured()||!user||!wallet) return false;
+  if(wallet.kind!=="email"&&wallet.kind!=="google") return false;
+  let token=null;
+  try{
+    const client=await loadPrivy();
+    token=client?await client.getAccessToken():null;
+  }catch(e){ return false; }
+  if(!token) return false;
+  const history=chatHistory.slice(-16);
+  const payload={
+    message:text||"",
+    history:history,
+    context:{
+      name:displayName(),
+      settings:{maxLev:settings.maxLev,riskPct:settings.riskPct,dailyCap:settings.dailyCap,currency:settings.currency},
+      wallet:{address:wallet.address,balance_usd:balance,holdings:holdings}
+    }
+  };
+  if(attachment&&attachment.dataUrl){
+    const m=attachment.dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    if(m) payload.image={mime:m[1],data:m[2]};
+  }
+  let data=null;
+  try{
+    const ctrl=new AbortController();
+    const timer=setTimeout(()=>ctrl.abort(),45000);
+    const r=await fetch(CONFIG.SUPABASE_URL+"/functions/v1/agent-chat",{
+      method:"POST",signal:ctrl.signal,
+      headers:{apikey:CONFIG.SUPABASE_ANON_KEY,Authorization:"Bearer "+CONFIG.SUPABASE_ANON_KEY,
+        "x-privy-token":token,"Content-Type":"application/json"},
+      body:JSON.stringify(payload)});
+    clearTimeout(timer);
+    data=await r.json().catch(()=>null);
+    if(!r.ok||!data||!data.text) return false;
+  }catch(e){ return false; }
+  addAgent(agentTextHtml(data.text));
+  for(const a of (Array.isArray(data.actions)?data.actions:[])){
+    try{ await renderAgentAction(a); }catch(e){ /* card failed; text already answered */ }
+  }
+  chatHistory.push({role:"user",text:text||"[image]"});
+  chatHistory.push({role:"model",text:String(data.text).slice(0,2000)});
+  chatHistory=chatHistory.slice(-24);
+  store.set("chatHistory",chatHistory);
+  return true;
 }
 async function agentReply(raw){
   const text=String(raw||"").trim(), low=text.toLowerCase();
@@ -2332,6 +2439,11 @@ async function explainToken(symbol,label){
   addUser("Explain "+token.symbol+(label?" ("+label+" chart)":"")+" simply");
   const typing=showTyping();
   try{
+    if(await geminiReply("Explain "+token.symbol+(label?" ("+label+" chart)":"")+" simply, in plain English. Do not show another chart.",null)){
+      if(typing) typing.remove();
+      syncChatHtml();
+      return;
+    }
     await refreshMarkets();
     const dir=token.change>=0?"up":"down";
     addAgent("In plain English: <b>"+token.symbol+"</b> is at <b>"+fmtPrice(token.price)+"</b>, "+dir+" <span class='"+pctClass(token.change)+"'>"+pct(token.change)+"</span> in 24h, with "+fmtBig(token.volume)+" traded. "
