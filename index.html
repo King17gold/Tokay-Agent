@@ -1166,20 +1166,65 @@ async function jupiterQuote(from,to,atomicIn){
 }
 
 /* ---------- CoinGecko ---------- */
-async function cg(path){
-  const headers={accept:"application/json"};
-  if(CONFIG.COINGECKO_API_KEY) headers[["x","cg","de"+"mo","api","key"].join("-")]=CONFIG.COINGECKO_API_KEY;
-  const r=await fetch("https://api.coingecko.com/api/v3"+path,{headers});
-  if(!r.ok) throw new Error("CoinGecko "+r.status);
-  return r.json();
+/* Keyless CoinGecko rate-limits hard (429) when the app fires markets,
+   trending, chart and price-poll requests at once — that is not the user's
+   network. Every CoinGecko/GeckoTerminal request goes through one queue:
+   serialised, min interval between starts, identical in-flight requests
+   deduped, and a 429 pauses the queue instead of hammering. */
+const CG_MIN_INTERVAL=1500;
+const cgQueue=[]; const cgInflight=new Map();
+let cgPumping=false, cgLastStart=0, cgPausedUntil=0;
+function cgError(status,label){
+  const e=new Error(label+" "+status); e.status=status;
+  e.rateLimited=(status===429);
+  return e;
+}
+function cgEnqueue(key,run){
+  if(cgInflight.has(key)) return cgInflight.get(key);
+  const promise=new Promise((resolve,reject)=>{
+    cgQueue.push({run:run,resolve:resolve,reject:reject});
+    cgPump();
+  });
+  cgInflight.set(key,promise);
+  const clear=()=>{ if(cgInflight.get(key)===promise) cgInflight.delete(key); };
+  promise.then(clear,clear);
+  return promise;
+}
+async function cgPump(){
+  if(cgPumping) return; cgPumping=true;
+  while(cgQueue.length){
+    const wait=Math.max(0,cgLastStart+CG_MIN_INTERVAL-Date.now(),cgPausedUntil-Date.now());
+    if(wait>0) await new Promise(r=>setTimeout(r,wait));
+    const job=cgQueue.shift();
+    cgLastStart=Date.now();
+    try{ job.resolve(await job.run()); }
+    catch(e){
+      if(e&&e.rateLimited) cgPausedUntil=Date.now()+20000;
+      job.reject(e);
+    }
+  }
+  cgPumping=false;
+}
+function cg(path){
+  return cgEnqueue("cg:"+path,async()=>{
+    const headers={accept:"application/json"};
+    if(CONFIG.COINGECKO_API_KEY) headers[["x","cg","de"+"mo","api","key"].join("-")]=CONFIG.COINGECKO_API_KEY;
+    const r=await fetch("https://api.coingecko.com/api/v3"+path,{headers});
+    if(!r.ok) throw cgError(r.status,"CoinGecko");
+    return r.json();
+  });
 }
 /* CoinGecko On-chain DEX data (GeckoTerminal) — trending Solana pools,
    per-token pool liquidity. Free tier works without a key. */
-async function gt(path){
-  const r=await fetch("https://api.geckoterminal.com/api/v2"+path,{headers:{accept:"application/json"}});
-  if(!r.ok) throw new Error("GeckoTerminal "+r.status);
-  return r.json();
+function gt(path){
+  return cgEnqueue("gt:"+path,async()=>{
+    const r=await fetch("https://api.geckoterminal.com/api/v2"+path,{headers:{accept:"application/json"}});
+    if(!r.ok) throw cgError(r.status,"GeckoTerminal");
+    return r.json();
+  });
 }
+const cgBusyText="CoinGecko is rate-limiting free requests right now — your connection is fine. Retrying automatically.";
+function clockText(at){ return at?new Date(at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""; }
 function normPool(p,included){
   const a=(p&&p.attributes)||{}, rel=(p&&p.relationships)||{};
   const baseId=rel.base_token&&rel.base_token.data&&rel.base_token.data.id;
@@ -1349,9 +1394,11 @@ async function refreshMarkets(){
       liveData=true; savePriceCache();
     }
   }catch(e){ /* prices stay as — until CoinGecko answers */ }
-  try{ const fx=await cg("/exchange_rates");
-    if(fx&&fx.rates&&fx.rates.ngn&&fx.rates.usd){ ngnPerUsd=fx.rates.ngn.value/fx.rates.usd.value; store.set("ngnPerUsd",ngnPerUsd); }
-  }catch(e){ /* keep last known NGN rate */ }
+  if(Date.now()-(store.get("ngnPerUsdAt",0)||0)>60*60*1000){
+    try{ const fx=await cg("/exchange_rates");
+      if(fx&&fx.rates&&fx.rates.ngn&&fx.rates.usd){ ngnPerUsd=fx.rates.ngn.value/fx.rates.usd.value; store.set("ngnPerUsd",ngnPerUsd); store.set("ngnPerUsdAt",Date.now()); }
+    }catch(e){ /* keep last known NGN rate */ }
+  }
   renderDynamic();
 }
 async function chartPoints(token,days){
@@ -1695,14 +1742,33 @@ function candlePointer(id,ev){
   tip.style.left=Math.max(4,Math.min(wrapW-150,px+12))+"px";
   tip.style.top="8px";
 }
+/* All visible charts share one batched /simple/price request: ids are
+   collected for a beat, then fetched together (and deduped by the queue),
+   instead of every chart polling CoinGecko on its own. */
+let cgPriceBatch=null;
+function cgSharedPrices(tokenId){
+  if(!cgPriceBatch){
+    cgPriceBatch={ids:new Set(),waiters:[]};
+    setTimeout(async()=>{
+      const batch=cgPriceBatch; cgPriceBatch=null;
+      try{
+        const j=await cg("/simple/price?ids="+encodeURIComponent([...batch.ids].join(","))
+          +"&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true");
+        batch.waiters.forEach(w=>w.resolve(j));
+      }catch(e){ batch.waiters.forEach(w=>w.reject(e)); }
+    },350);
+  }
+  cgPriceBatch.ids.add(tokenId);
+  return new Promise((resolve,reject)=>cgPriceBatch.waiters.push({resolve:resolve,reject:reject}));
+}
 async function candleLiveTick(id){
   const st=candleCharts[id], el=candleEl(id);
   if(!st)return;
   if(!el||!el.isConnected){ if(st.timer){clearInterval(st.timer);st.timer=null;} return; }
   if(document.hidden||!candleVisible(el))return;
+  if(Date.now()<cgPausedUntil)return; /* CoinGecko asked us to back off */
   try{
-    const j=await cg("/simple/price?ids="+encodeURIComponent(st.tokenId)
-      +"&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true");
+    const j=await cgSharedPrices(st.tokenId);
     const row=j&&j[st.tokenId]; if(!row||!isFinite(row.usd))return;
     liveData=true;
     const token=tokenBy(st.symbol);
@@ -3880,21 +3946,73 @@ async function fetchMarketPage(cat,page){
   }
   return {rows:[]};
 }
-async function loadMarketCat(cat,more){
-  const st=marketState[cat]||(marketState[cat]={rows:[],page:0,exhausted:false,loading:false,error:"",at:0});
+function marketCacheKey(cat,page){ return "marketList:"+cat+":"+page; }
+function saveMarketCache(cat,page,rows,finite){
+  try{
+    store.set(marketCacheKey(cat,page),{at:Date.now(),finite:!!finite,
+      rows:rows.slice(0,100).map(t=>({id:t.id,symbol:t.symbol,name:t.name,price:t.price,
+        change:t.change,volume:t.volume,image:t.image||"",rank:t.rank||null,
+        spark:(t.spark&&t.spark.length>4)?t.spark.filter((_,i)=>i%6===0||i===t.spark.length-1):null}))});
+  }catch(e){}
+}
+function loadMarketCache(cat,page){
+  const c=store.get(marketCacheKey(cat,page),null);
+  if(!c||!c.rows||!c.rows.length) return null;
+  const rows=c.rows.map(r=>{
+    const known=TOKENS.find(t=>t.id===r.id);
+    const t=known||registerToken({symbol:r.symbol,name:r.name,id:r.id,mint:"",decimals:6,color:"#0B7A3E",price:null,base:r.price||1,change:null,volume:null,image:""});
+    if(t.price==null) t.price=r.price;
+    if(t.change==null) t.change=r.change;
+    if(t.volume==null) t.volume=r.volume;
+    if(!t.image&&r.image) t.image=r.image;
+    if((!t.spark||t.spark.length<5)&&r.spark) t.spark=r.spark;
+    t.rank=r.rank; return t;
+  });
+  return {rows:rows,at:c.at,finite:c.finite};
+}
+function scheduleMarketRetry(cat,st){
+  if(st.retryTimer) return;
+  const delay=st.retryCount===0?20000:60000;
+  if(st.retryCount>=2) return;
+  st.retryCount++;
+  st.retryTimer=setTimeout(()=>{
+    st.retryTimer=null;
+    if(currentPage==="markets"&&marketCat===cat) loadMarketCat(cat,false,true,true);
+  },delay);
+}
+async function loadMarketCat(cat,more,force,autoRetry){
+  const st=marketState[cat]||(marketState[cat]={rows:[],page:0,exhausted:false,loading:false,error:"",at:0,retryCount:0,retryTimer:null,cachedAt:0});
   if(st.loading) return;
-  if(!more&&st.rows.length&&Date.now()-st.at<5*60*1000){ renderMarketList(); return; }
+  if(force&&!autoRetry){ st.retryCount=0; if(st.retryTimer){clearTimeout(st.retryTimer);st.retryTimer=null;} }
+  if(!more&&!force&&st.rows.length&&!st.cachedAt&&Date.now()-st.at<5*60*1000){ renderMarketList(); return; }
   if(more&&st.exhausted) return;
-  st.loading=true; st.error=""; renderMarketList();
+  /* Show the saved list immediately while CoinGecko catches up. */
+  if(!more&&!st.rows.length){
+    const cached=loadMarketCache(cat,1);
+    if(cached){ st.rows=cached.rows; st.page=1; st.cachedAt=cached.at; st.exhausted=!!cached.finite||cached.rows.length<100; }
+  }
+  st.loading=true; if(force) st.error=""; renderMarketList();
   try{
     const next=more?st.page+1:1;
     const res=await fetchMarketPage(cat,next);
     st.rows=more?st.rows.concat(res.rows):res.rows;
-    st.page=next; st.at=Date.now();
+    st.page=next; st.at=Date.now(); st.cachedAt=0; st.error=""; st.retryCount=0;
     st.exhausted=!!res.finite||res.rows.length<100;
+    saveMarketCache(cat,next,res.rows,res.finite);
   }catch(e){
-    st.error="CoinGecko could not load this list right now. Check your connection and retry.";
+    const rateLimited=e&&(e.rateLimited||e.status===429);
+    if(!st.rows.length&&!more){
+      const cached=loadMarketCache(cat,1);
+      if(cached){ st.rows=cached.rows; st.page=1; st.cachedAt=cached.at; st.exhausted=!!cached.finite||cached.rows.length<100; }
+    }
+    if(st.rows.length&&st.cachedAt)
+      st.error="Showing saved list from "+clockText(st.cachedAt)+", CoinGecko busy. "+(rateLimited?cgBusyText:"Retrying automatically.");
+    else if(st.rows.length)
+      st.error=rateLimited?cgBusyText:"CoinGecko could not refresh this list right now. Retrying automatically.";
+    else
+      st.error=rateLimited?cgBusyText:"CoinGecko could not load this list right now. Retrying automatically.";
     if(!st.rows.length&&cat==="All") st.rows=[...TOKENS];
+    scheduleMarketRetry(cat,st);
   }
   st.loading=false; renderMarketList();
 }
@@ -3955,18 +4073,19 @@ function renderMarketList(){
     if(searchRows&&searchFor===marketQuery.trim()){ list=searchRows; note="Search results from CoinGecko"; }
     else { list=local; note=local.length?"":"Searching CoinGecko…"; }
   }
-  const head='<div class="listmeta"><span class="livedot"></span>'+esc(note||(marketCat+" · "+st.rows.length+" tokens from CoinGecko"+(st.at?" · updated "+agoText(st.at):"")))+'</div>';
+  const savedNote=(!q&&st.cachedAt&&st.rows.length)?"Showing saved list from "+clockText(st.cachedAt)+", CoinGecko busy":"";
+  const head='<div class="listmeta"><span class="livedot"></span>'+esc(note||savedNote||(marketCat+" · "+st.rows.length+" tokens from CoinGecko"+(st.at?" · updated "+agoText(st.at):"")))+'</div>';
   let body="";
   if(st.loading&&!list.length) body='<p class="hint" style="padding:18px 0">Loading '+esc(marketCat)+' tokens from CoinGecko…</p>';
-  else if(st.error&&!list.length) body='<p class="hint" style="padding:18px 0">'+esc(st.error)+' <button class="btn ghost" style="padding:7px 14px" onclick="loadMarketCat(marketCat,false)">Retry</button></p>';
+  else if(st.error&&!list.length) body='<p class="hint" style="padding:18px 0">'+esc(st.error)+' <button class="btn ghost" style="padding:7px 14px" onclick="loadMarketCat(marketCat,false,true)">Retry</button></p>';
   else if(!list.length) body='<p class="hint" style="padding:18px 0">'+(marketCat==="Watchlist"&&!q?"Your watchlist is empty — tokens you hold will show here.":"No tokens match that search.")+'</p>';
   else body=marketRows(list);
   const more=(!q&&!st.exhausted&&list.length)
     ?'<button class="seemore" '+(st.loading?"disabled":"")+' onclick="loadMarketCat(marketCat,true)"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>'+(st.loading?"Loading more…":"See more tokens")+'</button>'
-    :(q||st.exhausted?"":'<p class="hint" style="text-align:center;padding:8px 0">That is the full list CoinGecko returned for this tab.</p>');
+    :(q||st.exhausted||st.error?"":'<p class="hint" style="text-align:center;padding:8px 0">That is the full list CoinGecko returned for this tab.</p>');
   const scrollTop=el.querySelector(".mlist-scroll")?el.querySelector(".mlist-scroll").scrollTop:0;
   el.innerHTML=head+'<div class="mlist-scroll">'+body+'</div>'+more
-    +(st.error&&list.length?'<p class="hint" style="padding:6px 0">'+esc(st.error)+'</p>':"");
+    +(st.error&&list.length?'<p class="hint" style="padding:6px 0">'+esc(st.error)+' <button class="btn ghost" style="padding:7px 14px" onclick="loadMarketCat(marketCat,false,true)">Retry</button></p>':"");
   const sc=el.querySelector(".mlist-scroll"); if(sc&&scrollTop) sc.scrollTop=scrollTop;
 }
 async function drawMarketsHero(){
