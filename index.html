@@ -819,6 +819,40 @@ function assetPrice(sym){ const t=tokenBy(sym);
   if(String(sym).toUpperCase()==="USDC") return 1;
   return null; }
 function assetValue(sym,amt){ const px=assetPrice(sym); return px==null?null:(Number(amt)||0)*px; }
+/* THE one way to read a held amount. Holdings are stored keyed by
+   canonical symbol ({SOL:0.03,USDC:0.554}), but callers variously hold
+   a symbol in any case, a CoinGecko id, a mint address, or a token
+   object — reading holdings[key] directly with any of those silently
+   returned undefined -> 0, which is how the trade sheet could quote
+   0.50018 USDC (holdings.USDC read correctly in prepare) while the
+   signing check reported "balance is 0 USDC". Accept all forms here:
+   token object, symbol (any case), id, or mint; also scan stored keys
+   case-insensitively and unknownHoldings by mint, so legacy/odd keys
+   can never read as zero again. */
+function holdingAmount(key){
+  if(key==null) return 0;
+  let sym=null, mint=null;
+  if(typeof key==="object"){ sym=key.symbol||null; mint=key.mint||null; }
+  else{
+    const raw=String(key).trim();
+    const known=TOKENS.find(t=>t.symbol===raw.toUpperCase()||t.id===raw||t.id===raw.toLowerCase()||(t.mint&&t.mint===raw))
+      ||Object.values(DYN_TOKENS).find(t=>t.symbol===raw.toUpperCase()||t.id===raw||(t.mint&&t.mint===raw));
+    if(known){ sym=known.symbol; mint=known.mint||null; }
+    else if(raw.length>=32) mint=raw; /* looks like a mint address */
+    else sym=raw;
+  }
+  if(sym){
+    if(holdings[sym]!=null) return Number(holdings[sym])||0;
+    const hit=Object.keys(holdings).find(k=>k.toUpperCase()===String(sym).toUpperCase());
+    if(hit) return Number(holdings[hit])||0;
+  }
+  if(mint){
+    if(holdings[mint]!=null) return Number(holdings[mint])||0;
+    const unk=(unknownHoldings||[]).find(u=>u.mint===mint);
+    if(unk) return Number(unk.amount)||0;
+  }
+  return 0;
+}
 function holdingRows(){ return Object.entries(holdings)
   .filter(([,amt])=>Number(amt)>0)
   .map(([sym,amt])=>({sym:sym,amt:Number(amt),token:tokenBy(sym),price:assetPrice(sym),value:assetValue(sym,amt)}))
@@ -897,7 +931,7 @@ async function tokenAccountsEverywhere(filter){
   if(sawEmpty) return {accounts:[],checked:true};
   throw lastErr||new Error("Token accounts unreachable");
 }
-function solAmount(){ return Number(holdings.SOL)||0; }
+function solAmount(){ return holdingAmount("SOL"); }
 function balanceNoteText(home){
   const breakdown=holdingsBreakdown();
   if(home){ /* Home stays calm: refresh happens silently in background */
@@ -2721,7 +2755,7 @@ function renderDynamic(){
   document.querySelectorAll("[data-price-only]").forEach(el=>{ const t=tokenBy(el.dataset.priceOnly);
     el.textContent=t.price==null?"—":fmtPrice(t.price); });
   balance=totalBalance(); document.querySelectorAll("[data-balance]").forEach(el=>{ const v=balanceHidden?"••••••":fmtUsd(balance); if(el.textContent!==v) el.textContent=v; });
-  document.querySelectorAll("[data-asset-value]").forEach(el=>{ const v=assetValue(el.dataset.assetValue,holdings[el.dataset.assetValue]);
+  document.querySelectorAll("[data-asset-value]").forEach(el=>{ const v=assetValue(el.dataset.assetValue,holdingAmount(el.dataset.assetValue));
     const txt=v==null?"—":fmtUsd(v); if(el.textContent!==txt) el.textContent=txt; });
   document.querySelectorAll("[data-asset-price]").forEach(el=>{ const px=assetPrice(el.dataset.assetPrice);
     const txt=px==null?"no price yet":fmtPrice(px); if(el.textContent!==txt) el.textContent=txt; });
@@ -3541,7 +3575,7 @@ async function prepareTradeExec(plan){
   const route=tradeRoute(plan,token), from=route.from, to=route.to;
   const fromPrice=assetPrice(from.symbol);
   if(!fromPrice) throw new Error("No live CoinGecko price for "+from.symbol+" right now. Try again in a moment.");
-  const held=Number(holdings[from.symbol])||0;
+  const held=holdingAmount(from);
   const heldUsd=held*fromPrice;
   const solPrice=assetPrice("SOL")||0;
   /* Keep SOL aside for network fee + possible token-account rent. */
@@ -3928,7 +3962,7 @@ async function tpslPrice(order){
 }
 async function executeWatcherTpSl(order,price,reason){
   await refreshWalletBalances(true);
-  let held=Number(holdings[order.token])||0;
+  let held=holdingAmount(order.mint||order.token);
   const unk=(unknownHoldings||[]).find(u=>u.mint===order.mint);
   if(unk) held=Math.max(held,Number(unk.amount)||0);
   if(!(held>0)){
@@ -4716,7 +4750,7 @@ function openSend(prefillAddr){
   const sol=tokenBy("SOL");
   openModal(modalHead("Send","Solana mainnet · you sign in your wallet")
     +'<label>Token</label><div style="display:flex;gap:11px;align-items:center;background:#fff;border:1.5px solid #CFC7B2;border-radius:17px;padding:13px">'
-    +'<span id="sendLogo">'+tokenLogo(sol)+'</span><div style="flex:1"><b id="sendName">'+sol.name+'</b><div class="hint" id="sendBal">Balance '+(holdings.SOL||0)+' SOL</div></div>'
+    +'<span id="sendLogo">'+tokenLogo(sol)+'</span><div style="flex:1"><b id="sendName">'+sol.name+'</b><div class="hint" id="sendBal">Balance '+holdingAmount("SOL")+' SOL</div></div>'
     +tokenSelect("sendToken","SOL","sendTokenChanged()")+'</div>'
     +'<label>Recipient</label><input class="field" id="sendAddr" placeholder="Payment ID (@username) or Solana address" value="'+esc(prefillAddr||"")+'" autocapitalize="off" spellcheck="false" oninput="sendRecipientChanged()">'
     +'<div id="sendResolved" class="small" style="text-align:left"></div>'
@@ -4765,7 +4799,7 @@ async function resolveSendRecipient(raw){
 function sendTokenChanged(){
   const t=tokenBy($("sendToken").value);
   $("sendLogo").innerHTML=tokenLogo(t); $("sendName").textContent=t.name;
-  $("sendBal").textContent="Balance "+Number(holdings[t.symbol]||0).toLocaleString()+" "+t.symbol;
+  $("sendBal").textContent="Balance "+holdingAmount(t).toLocaleString()+" "+t.symbol;
   sendAmtChanged();
 }
 function sendAmtChanged(){
@@ -4775,7 +4809,7 @@ function sendAmtChanged(){
 }
 function sendMax(){
   const t=tokenBy($("sendToken").value);
-  let amt=Number(holdings[t.symbol]||0);
+  let amt=holdingAmount(t);
   if(t.symbol==="SOL") amt=Math.max(0,amt-0.000005); /* keep the network fee */
   $("sendAmt").value=amt?Number(amt.toFixed(t.decimals)):"";
   sendAmtChanged();
@@ -4813,9 +4847,9 @@ async function reviewSend(){
       tx.add(web3.SystemProgram.transfer({fromPubkey:from,toPubkey:to,lamports:Number(atomic)}));
     }else{
       const mint=new web3.PublicKey(t.mint);
-      const mintInfo=await conn.getParsedAccountInfo(mint,"confirmed");
+      const mintInfo=await rpc("getAccountInfo",[t.mint,{encoding:"jsonParsed",commitment:"confirmed"}]);
       if(!mintInfo||!mintInfo.value) throw new Error("Could not read the "+t.symbol+" token on Solana. Try again.");
-      const tokenProgramId=mintInfo.value.owner;
+      const tokenProgramId=new web3.PublicKey(mintInfo.value.owner);
       if(tokenProgramId.toBase58()!==TOKEN_PROGRAM_ID&&tokenProgramId.toBase58()!==TOKEN_2022_PROGRAM_ID)
         throw new Error(t.symbol+" is not a standard Solana token, so Tokay cannot send it yet.");
       const mintDecimals=mintInfo.value.data&&mintInfo.value.data.parsed&&mintInfo.value.data.parsed.info
@@ -4824,15 +4858,29 @@ async function reviewSend(){
       const destAta=associatedTokenAddress(web3,to,mint,tokenProgramId);
       /* Source may be the ATA or any other token account the user owns
          for this mint — pick the largest so imported wallets work too. */
-      let sourceAccount=associatedTokenAddress(web3,from,mint,tokenProgramId), sourceBalance=0n;
+      let sourceAccount=associatedTokenAddress(web3,from,mint,tokenProgramId), sourceBalance=null;
+      /* Same rule as swaps: an RPC failure is not a zero balance.
+         Walk every RPC fallback; only a successful read (or holdings
+         that also say insufficient) may block the send as "not enough". */
       try{
-        const owned=await conn.getTokenAccountsByOwner(from,{mint:mint},{encoding:"jsonParsed",commitment:"confirmed"});
-        ((owned&&owned.value)||[]).forEach(acc=>{
+        const owned=await tokenAccountsEverywhere({mint:t.mint});
+        sourceBalance=0n;
+        (owned.accounts||[]).forEach(acc=>{
           const info=acc&&acc.account&&acc.account.data&&acc.account.data.parsed&&acc.account.data.parsed.info;
           const amt=info&&info.tokenAmount?BigInt(info.tokenAmount.amount||"0"):0n;
-          if(amt>sourceBalance){ sourceBalance=amt; sourceAccount=acc.pubkey; }
+          if(amt>sourceBalance){ sourceBalance=amt; sourceAccount=new web3.PublicKey(acc.pubkey); }
         });
-      }catch(e){ /* balance stays 0 and the check below reports honestly */ }
+      }catch(e){ /* fall through to ATA read / holdings below */ }
+      if(sourceBalance==null||atomic>sourceBalance){
+        try{
+          const res=await rpc("getTokenAccountBalance",[sourceAccount.toBase58(),{commitment:"confirmed"}]);
+          const amt=BigInt((res&&res.value&&res.value.amount)||"0");
+          if(sourceBalance==null||amt>sourceBalance) sourceBalance=amt;
+        }catch(e){ /* RPC failure: holdings decide below */ }
+      }
+      if(sourceBalance==null){
+        sourceBalance=BigInt(Math.floor(holdingAmount(t)*Math.pow(10,mintDecimals)));
+      }
       if(atomic>sourceBalance)
         throw new Error("Not enough "+t.symbol+". Your balance is "+formatUnits(sourceBalance,mintDecimals)+" "+t.symbol+".");
       const destInfo=await conn.getAccountInfo(destAta,"confirmed");
@@ -4922,7 +4970,7 @@ async function swapQuote(){
   const from=tokenBy(swapFrom),to=tokenBy(swapTo);
   const amtText=(($("swapAmt")||{}).value||"").trim();
   const balEl=$("swapFromBal");
-  if(balEl) balEl.textContent="Balance "+Number(holdings[from.symbol]||0).toLocaleString()+" "+from.symbol;
+  if(balEl) balEl.textContent="Balance "+holdingAmount(from).toLocaleString()+" "+from.symbol;
   const outEl=$("swapOut"), usdEl=$("swapOutUsd"), metaEl=$("swapMeta");
   lastSwapQuote=null; window._swapOut=0;
   if(from.symbol===to.symbol){
@@ -5018,18 +5066,29 @@ async function executeJupiterSwap(from,to,atomicIn,opts){
     const web3=await loadSolana();
     const conn=solanaConnection(web3);
     const owner=new web3.PublicKey(wallet.address);
-    const solLamports=BigInt(await conn.getBalance(owner,"confirmed"));
+    /* Balance reads go through rpc(), which walks every RPC fallback.
+       The single solanaConnection endpoint can be rate-limited/403 from
+       a browser origin (PublicNode/OnFinality/mainnet-beta all do this
+       for token-account reads), and the old code caught that failure
+       as bal=0n — falsely reporting "Not enough USDC. Your balance is
+       0 USDC" while Wallet showed 0.554 USDC. An RPC failure is NOT a
+       zero balance and must never be reported as one. */
+    const solBalRes=await rpc("getBalance",[wallet.address,{commitment:"confirmed"}]);
+    const solLamports=BigInt((solBalRes&&solBalRes.value)||0);
     /* Keep SOL aside for the network + priority fee and any token-account
        rent Jupiter needs to open for the token you receive. */
     let feeBuffer=2000000n; /* 0.002 SOL */
     if(to.symbol!=="SOL"){
       try{
         const outMint=new web3.PublicKey(to.mint);
-        const outMintInfo=await conn.getParsedAccountInfo(outMint,"confirmed");
+        const outMintInfo=await rpc("getAccountInfo",[to.mint,{encoding:"jsonParsed",commitment:"confirmed"}]);
         if(outMintInfo&&outMintInfo.value){
-          const outAta=associatedTokenAddress(web3,owner,outMint,outMintInfo.value.owner);
-          if(!(await conn.getAccountInfo(outAta,"confirmed")))
-            feeBuffer+=BigInt(await conn.getMinimumBalanceForRentExemption(165,"confirmed"));
+          const outAta=associatedTokenAddress(web3,owner,outMint,new web3.PublicKey(outMintInfo.value.owner));
+          const ataInfo=await rpc("getAccountInfo",[outAta.toBase58(),{commitment:"confirmed"}]);
+          if(!ataInfo||!ataInfo.value){
+            const rent=await rpc("getMinimumBalanceForRentExemption",[165,{commitment:"confirmed"}]);
+            feeBuffer+=BigInt(rent||2039280);
+          }
         }
       }catch(e){ /* simulation still protects the swap */ }
     }
@@ -5041,13 +5100,37 @@ async function executeJupiterSwap(from,to,atomicIn,opts){
     }
     if(from.symbol!=="SOL"){
       const mint=new web3.PublicKey(from.mint);
-      const mintInfo=await conn.getParsedAccountInfo(mint,"confirmed");
-      if(!mintInfo||!mintInfo.value) throw new Error("Could not read the "+from.symbol+" token on Solana. Try again.");
-      const ata=associatedTokenAddress(web3,owner,mint,mintInfo.value.owner);
-      let bal=0n;
-      try{ bal=BigInt((await conn.getTokenAccountBalance(ata,"confirmed")).value.amount); }catch(e){ bal=0n; }
-      if(atomicIn>bal)
+      /* Read the funding balance from BOTH token-program ATAs through
+         the rpc() fallback walker (same reliable path refreshWallet-
+         Balances uses). Three distinct outcomes, kept distinct:
+         - a read succeeds: that atomic balance is the truth;
+         - every ATA provably does not exist: balance really is 0;
+         - reads fail (RPC blocked/rate-limited): fall back to the
+           holdings the app already verified for Wallet/quote, and
+           only block if those also say insufficient. Jupiter quote +
+           transaction simulation remain the final guard either way. */
+      let bal=null, sawMissing=false;
+      for(const pid of [TOKEN_PROGRAM_ID,TOKEN_2022_PROGRAM_ID]){
+        const ata=associatedTokenAddress(web3,owner,mint,new web3.PublicKey(pid));
+        try{
+          const res=await rpc("getTokenAccountBalance",[ata.toBase58(),{commitment:"confirmed"}]);
+          const amt=BigInt((res&&res.value&&res.value.amount)||"0");
+          bal=(bal==null?0n:bal)+amt;
+        }catch(e){
+          if(/could not find|not found|invalid param/i.test(String(e&&e.message||e))) sawMissing=true;
+          /* else: RPC failure — not evidence of a zero balance */
+        }
+      }
+      if(bal==null&&sawMissing) bal=0n;
+      if(bal==null){
+        const heldAtomic=BigInt(Math.floor(holdingAmount(from)*Math.pow(10,from.decimals)));
+        if(atomicIn>heldAtomic)
+          throw new Error("Not enough "+from.symbol+". Your balance is "
+            +formatUnits(heldAtomic,from.decimals)+" "+from.symbol+".");
+        /* Holdings cover it; proceed — simulation protects the swap. */
+      }else if(atomicIn>bal){
         throw new Error("Not enough "+from.symbol+". Your balance is "+formatUnits(bal,from.decimals)+" "+from.symbol+".");
+      }
     }
     const quote=await jupiterQuote(from,to,atomicIn);
     const outLabel=formatUnits(BigInt(quote.outAmount),to.decimals);
@@ -5232,7 +5315,7 @@ async function fetchMarketPage(cat,page){
   }
   if(cat==="Watchlist"){
     if(page>1) return {rows:[],finite:true};
-    return {rows:TOKENS.filter(t=>holdings[t.symbol]>0),finite:true};
+    return {rows:TOKENS.filter(t=>holdingAmount(t)>0),finite:true};
   }
   return {rows:[]};
 }
