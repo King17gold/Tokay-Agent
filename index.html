@@ -125,9 +125,14 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .balancecard{background:var(--green);color:#fff;border-radius:26px;padding:22px;display:flex;align-items:center;gap:16px;box-shadow:0 14px 30px rgba(0,177,79,.25)}
 .balancecard small{color:#D8F5E4;font-weight:850}.balancecard .amt{font-size:38px;font-weight:900;letter-spacing:-.6px;margin:4px 0}
 .balancecard p{margin:0;color:#D8F5E4;font-weight:750;font-size:13px}
-.addfunds{margin-left:auto;text-align:center;background:none;border:0;color:#fff}
-.addcircle{width:58px;height:58px;border-radius:50%;background:var(--panel);color:var(--deep);display:grid;place-items:center;font-size:32px;font-weight:700;margin:0 auto 6px}
-.addfunds span{font-size:12px;font-weight:900}
+.addfunds{margin-left:auto;text-align:center;background:none;border:0;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:4px;cursor:pointer}
+.addcircle{width:64px;height:64px;border-radius:50%;background:var(--panel);color:var(--deep);display:flex;align-items:center;justify-content:center;margin:0 auto;box-shadow:0 6px 16px rgba(11,36,25,.18)}
+.addcircle svg{width:34px;height:34px;display:block;stroke:var(--deep);fill:none;stroke-width:3.2;stroke-linecap:round}
+.addfunds>span:last-child{font-size:13px;font-weight:900;line-height:1}
+.balrefresh svg{transition:transform .3s}
+.balrefresh.spinning svg{animation:balspin .8s linear infinite}
+@keyframes balspin{to{transform:rotate(360deg)}}
+.balnote{cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .homegrid{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;margin-top:14px}
 .darkchart{background:var(--dark);color:#fff;border-radius:24px;padding:18px}
 .darkchart small{color:#B9CFC1;font-weight:850}.darkchart .price{font-size:31px;font-weight:900}
@@ -333,7 +338,7 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 @media(max-width:480px){
  html,body{overflow-x:hidden}
  .quick{grid-template-columns:repeat(4,1fr);gap:8px}.qaction{font-size:11px;padding:12px 4px}.qcircle,.qcircle svg{max-width:100%}.qcircle{width:44px;height:44px}
- .balancecard{padding:18px}.balancecard .amt{font-size:30px}.addcircle{width:52px;height:52px}
+ .balancecard{padding:18px}.balancecard .amt{font-size:30px}.addcircle{width:56px;height:56px}.addcircle svg{width:30px;height:30px}
  .bubble,.incard{max-width:92%}.incard{margin-left:0}
  .feedstrip{white-space:normal;border-radius:18px;line-height:1.5}
  .pubbtns .btn{flex:1;min-width:0;padding:12px 8px;font-size:14px}
@@ -368,6 +373,9 @@ const CONFIG = {
   COINGECKO_API_KEY: "",
   ONRAMP_URL: "https://www.moonpay.com/buy/sol",
   SOLANA_RPC: "https://api.mainnet-beta.solana.com",
+  // Public RPC fallbacks: the main endpoint rate-limits/403s browsers, so
+  // rpc() walks this list and sticks to whichever endpoint answers.
+  SOLANA_RPCS: ["https://solana-rpc.publicnode.com","https://solana.api.onfinality.io/public","https://api.mainnet-beta.solana.com","https://solana-mainnet.rpc.extrnode.com"],
   // Jupiter Swap API v1 (developers.jup.ag). The keyless lite host is used
   // as a fallback; add a Jupiter API key here for higher rate limits.
   JUPITER_API_BASE: "https://api.jup.ag/swap/v1",
@@ -492,15 +500,16 @@ settings.maxLev=Math.min(5,Number(settings.maxLev)||5);
 let user = store.get("user",null);
 let wallet = store.get("wallet",null);
 let balance = 0;
-let holdings = {};
+let holdings = (wallet&&store.get("holdingsWallet",null)===wallet.address)?(store.get("holdings",{})||{}):{};
 let unknownHoldings = [];
 let walletLoaded = false;
+let balanceRefreshing=false, balanceError=false, balanceUpdatedAt=0, activeRpc=null;
 let activity = store.get("activity",[]);
 // One-time cleanup: earlier builds stored seeded funds/activity on the device.
 // Real balances now come from Solana mainnet, so clear that stored state.
 if(store.get("stateVersion",0)!==2){
   store.set("balance",0); store.set("holdings",{}); store.set("activity",[]);
-  activity=[]; store.set("stateVersion",2);
+  activity=[]; holdings={}; store.set("stateVersion",2);
   // Earlier email/Google taps created a local session with a random address
   // the user does not control. Clear it; imported/connected wallets stay.
   if(wallet&&(wallet.kind==="email"||wallet.kind==="google")){
@@ -586,15 +595,43 @@ function username(){ return (user&&user.username)||"tokayuser"; }
 
 /* ---------- Real onchain balances (Solana mainnet) ---------- */
 async function rpc(method,params){
-  const r=await fetch(CONFIG.SOLANA_RPC,{method:"POST",headers:{"content-type":"application/json"},
-    body:JSON.stringify({jsonrpc:"2.0",id:1,method:method,params:params})});
-  if(!r.ok) throw new Error("RPC "+r.status);
-  const j=await r.json();
-  if(j.error) throw new Error(j.error.message||"RPC error");
-  return j.result;
+  const endpoints=[];
+  if(activeRpc) endpoints.push(activeRpc);
+  (CONFIG.SOLANA_RPCS||[CONFIG.SOLANA_RPC]).forEach(u=>{ if(!endpoints.includes(u)) endpoints.push(u); });
+  let lastErr=null;
+  for(const url of endpoints){
+    try{
+      const ctrl=("AbortController" in window)?new AbortController():null;
+      const timer=ctrl?setTimeout(()=>ctrl.abort(),9000):null;
+      const r=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({jsonrpc:"2.0",id:1,method:method,params:params}),
+        signal:ctrl?ctrl.signal:undefined});
+      if(timer) clearTimeout(timer);
+      if(!r.ok) throw new Error("RPC "+r.status);
+      const j=await r.json();
+      if(j.error) throw new Error(j.error.message||"RPC error");
+      activeRpc=url;
+      return j.result;
+    }catch(e){ lastErr=e; if(activeRpc===url) activeRpc=null; }
+  }
+  throw lastErr||new Error("RPC unreachable");
 }
-async function refreshWalletBalances(){
+function solAmount(){ return Number(holdings.SOL)||0; }
+function balanceNoteText(){
+  if(balanceRefreshing) return "Refreshing balance…";
+  if(balanceError) return "Couldn't refresh — tap to retry";
+  if(solAmount()>0) return solAmount().toFixed(4)+" SOL · Solana mainnet";
+  return walletLoaded?"No funds yet. Add funds to get started.":"Loading balance…";
+}
+async function manualRefreshBalance(ev){
+  if(ev) ev.stopPropagation();
+  await refreshWalletBalances(true);
+  toast(balanceError?"Couldn't refresh balance. Check your connection and tap retry.":"Balance updated: "+fmtUsd(balance)+(solAmount()>0?" ("+solAmount().toFixed(4)+" SOL)":""));
+}
+async function refreshWalletBalances(force){
   if(!wallet||!wallet.address) return;
+  if(balanceRefreshing&&!force) return;
+  balanceRefreshing=true; renderDynamic();
   try{
     const mintMap={}; TOKENS.forEach(t=>{ if(t.mint) mintMap[t.mint]=t; });
     const next={}, unknown=[];
@@ -616,10 +653,11 @@ async function refreshWalletBalances(){
       }catch(e){ /* one token program failing should not hide the rest */ }
     }
     const changed=JSON.stringify(next)!==JSON.stringify(holdings)||JSON.stringify(unknown)!==JSON.stringify(unknownHoldings);
-    holdings=next; unknownHoldings=unknown; walletLoaded=true;
-    balance=totalBalance(); renderDynamic();
+    holdings=next; unknownHoldings=unknown; walletLoaded=true; balanceError=false; balanceUpdatedAt=Date.now();
+    balance=totalBalance(); store.set("holdings",holdings); store.set("holdingsWallet",wallet.address); store.set("balance",balance); renderDynamic();
     if(changed&&user&&(currentPage==="wallet"||currentPage==="home")&&!$("modalRoot").innerHTML) goPage(currentPage);
-  }catch(e){ /* keep last known (starts at $0.00) if RPC is unreachable */ }
+  }catch(e){ balanceError=true; /* keep last known balance, but say so honestly */ }
+  balanceRefreshing=false; renderDynamic();
 }
 
 
@@ -650,7 +688,7 @@ async function loadSolana(){
   }
   return solanaLibLoading;
 }
-function solanaConnection(web3){ return new web3.Connection(CONFIG.SOLANA_RPC,"confirmed"); }
+function solanaConnection(web3){ return new web3.Connection(activeRpc||CONFIG.SOLANA_RPCS[0]||CONFIG.SOLANA_RPC,"confirmed"); }
 /* Exact decimal string -> atomic units (BigInt). No float rounding. */
 function parseUnits(text,decimals){
   const raw=String(text==null?"":text).trim();
@@ -1623,6 +1661,7 @@ function goPage(page){
   if(page==="home") drawHomeChart(homeRange);
   if(page==="markets"){ drawMarketsHero(); loadDexTrending(); renderMarketList(); loadMarketCat(marketCat,false); }
   if(page==="wallet") loadWalletPnl();
+  if(page==="home"||page==="wallet") refreshWalletBalances();
   renderDynamic();
   window.scrollTo({top:0});
 }
@@ -1632,6 +1671,9 @@ function renderDynamic(){
   document.querySelectorAll("[data-price-only]").forEach(el=>{ const t=tokenBy(el.dataset.priceOnly);
     el.textContent=t.price==null?"—":fmtPrice(t.price); });
   balance=totalBalance(); document.querySelectorAll("[data-balance]").forEach(el=>{ el.textContent=balanceHidden?"••••••":fmtUsd(balance); });
+  document.querySelectorAll("[data-sol-amount]").forEach(el=>{ el.textContent=balanceHidden?"•••••• SOL":solAmount().toFixed(4)+" SOL"; });
+  document.querySelectorAll("[data-balance-note]").forEach(el=>{ el.textContent=balanceNoteText(); });
+  document.querySelectorAll(".balrefresh").forEach(el=>{ el.classList.toggle("spinning",balanceRefreshing); });
   document.querySelectorAll("[data-live]").forEach(el=>{ el.textContent=liveData?"● Live CoinGecko data":"● Prices may be delayed"; });
 }
 /* ---------- Modal ---------- */
@@ -1669,11 +1711,13 @@ function viewHome(){
     +'<button class="askpill" onclick="goPage(\'chat\')"><span class="ic">'+I.search+'</span><span>Ask anything… chart, trade, send</span><span class="ailabel">AI</span></button>'
     +'<div class="balancecard rise tappable" onclick="goPage(\'wallet\')" role="button" aria-label="Open wallet"><div><small>Available wallet</small>'
     +'<div class="amt" data-balance>'+(balanceHidden?"••••••":fmtUsd(balance))+'</div>'
-    +'<p>'+(balance>0?"SOL · USDC · "+esc(shortAddr(wallet.address)):"No funds yet. Add funds to get started.")+'</p>'
+    +'<p><span data-sol-amount>'+solAmount().toFixed(4)+' SOL</span> · '+esc(shortAddr(wallet.address))+'</p>'
+    +'<p class="balnote" data-balance-note onclick="event.stopPropagation();manualRefreshBalance(event)">'+balanceNoteText()+'</p>'
     +'<div class="balancetools"><button onclick="toggleBalanceHidden(event)" aria-label="'+(balanceHidden?"Show balance":"Hide balance")+'">'
     +(balanceHidden?I.eye:I.eyeoff)+(balanceHidden?"Show":"Hide")+'</button>'
-    +'<button onclick="event.stopPropagation();copyText(\''+wallet.address+'\')" aria-label="Copy wallet address">'+I.copy+'Copy address</button></div></div>'
-    +'<button class="addfunds" onclick="event.stopPropagation();openAddFunds()"><span class="addcircle">+</span><span>Add funds</span></button></div>'
+    +'<button onclick="event.stopPropagation();copyText(\''+wallet.address+'\')" aria-label="Copy wallet address">'+I.copy+'Copy address</button>'
+    +'<button class="balrefresh" onclick="manualRefreshBalance(event)" aria-label="Refresh balance"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>Refresh</button></div></div>'
+    +'<button class="addfunds" onclick="event.stopPropagation();openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button></div>'
     +'<div class="homegrid"><div class="darkchart rise1 tappable" onclick="goPage(\'markets\');openTrade(\'SOL\')" role="button" aria-label="Trade SOL">'
     +'<small>SOL / USD · LIVE CHART</small>'
     +'<div class="price"><span data-price-only="SOL">'+(sol.price==null?"—":fmtPrice(sol.price))+'</span> <span id="homeChange" class="up">—</span></div>'
@@ -2154,8 +2198,11 @@ function viewWallet(){
     :'<div class="hint" style="padding:10px 0">No activity yet. Your sends, swaps and payments will show here.</div>';
   return '<div class="toprow"><div><h1>Wallet</h1><div class="topsub">Solana mainnet · '+esc(displayName())+'’s wallet</div></div>'
     +'<span class="verified" style="margin-left:auto;padding:10px 15px;font-size:13px">● Wallet connected</span></div>'
-    +'<div class="balancecard" style="margin-top:16px"><div><small>Available balance</small><div class="amt" data-balance>'+fmtUsd(balance)+'</div><p>'+(balance>0?"Solana mainnet · live CoinGecko prices":"No funds yet. Add funds to get started.")+'</p></div>'
-    +'<button class="addfunds" onclick="openAddFunds()"><span class="addcircle">+</span><span>Add funds</span></button></div>'
+    +'<div class="balancecard" style="margin-top:16px"><div><small>Available balance</small><div class="amt" data-balance>'+fmtUsd(balance)+'</div>'
+    +'<p><span data-sol-amount>'+solAmount().toFixed(4)+' SOL</span> · Solana mainnet</p>'
+    +'<p class="balnote" data-balance-note onclick="manualRefreshBalance(event)">'+balanceNoteText()+'</p>'
+    +'<div class="balancetools"><button class="balrefresh" onclick="manualRefreshBalance(event)" aria-label="Refresh balance"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>Refresh balance</button></div></div>'
+    +'<button class="addfunds" onclick="openAddFunds()"><span class="addcircle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></span><span>Add funds</span></button></div>'
     +'<div class="actions4">'
     +'<button class="qaction" onclick="openSend()"><span class="qcircle">'+I.send+'</span>Send</button>'
     +'<button class="qaction" onclick="openReceive()"><span class="qcircle">'+I.receive+'</span>Receive</button>'
@@ -2955,7 +3002,9 @@ if(user && wallet) renderApp(); else renderAuth();
 refreshMarkets();
 initPrivySession();
 setInterval(refreshMarkets,60000);
-setInterval(()=>{ if(user&&wallet) refreshWalletBalances(); },60000);
+setInterval(()=>{ if(user&&wallet&&(currentPage==="home"||currentPage==="wallet")) refreshWalletBalances(); },30000);
+window.addEventListener("focus",()=>{ if(user&&wallet) refreshWalletBalances(); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&user&&wallet) refreshWalletBalances(); });
 </script>
 </body>
 </html>
