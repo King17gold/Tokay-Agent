@@ -280,6 +280,17 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .modal{width:min(520px,100%);background:var(--panel2);border-radius:28px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:up .35s both;max-height:92vh;overflow-y:auto}
 .modalhead{display:flex;gap:12px;align-items:center}.modalhead h2{margin:0;font-size:22px}.modalhead p{margin:3px 0 0;color:#5A6B60;font-weight:700;font-size:13px}
 .closebtn{margin-left:auto;width:40px;height:40px;border-radius:50%;background:var(--circle);display:grid;place-items:center;font-weight:900;border:0;flex:0 0 auto}
+
+.addsteps{display:flex;gap:6px;margin:14px 0 4px}.addsteps i{height:5px;flex:1;border-radius:99px;background:#DDEBE2}.addsteps i.on{background:var(--green)}
+.amtbox{background:#F3EFE3;border:1.5px solid var(--line);border-radius:20px;padding:16px;margin-top:14px;text-align:center}
+.amtbox small{color:#68776D;font-weight:900;font-size:11px;letter-spacing:.06em}
+.amtrow{display:flex;align-items:center;justify-content:center;gap:2px;margin-top:6px}
+.amtrow span{font-size:30px;font-weight:900;color:#5A6B60}
+.amtrow input{font-size:38px;font-weight:900;border:0;background:none;outline:none;width:170px;text-align:center;color:var(--ink)}
+.methodcard{cursor:pointer;transition:border-color .15s,transform .15s}.methodcard:active{transform:scale(.99)}
+.methodcard.sel{border-color:var(--green);background:#E6F7EE;box-shadow:0 0 0 2px rgba(0,177,79,.25)}
+.methodcard .tick{margin-left:auto;width:26px;height:26px;border-radius:50%;border:2px solid #B9CFC1;display:grid;place-items:center;font-weight:900;color:#fff;flex:0 0 auto}
+.methodcard.sel .tick{background:var(--green);border-color:var(--green)}
 .optrow{display:flex;gap:13px;align-items:center;background:#F3EFE3;border:1.5px solid var(--line);border-radius:19px;padding:15px;margin-top:11px;width:100%;text-align:left;color:var(--ink)}
 .optrow b{display:block}.optrow span{color:#5A6B60;font-size:12px;font-weight:750;line-height:1.45}
 .oic{width:50px;height:50px;border-radius:50%;background:var(--circle);display:grid;place-items:center;flex:0 0 auto}
@@ -371,7 +382,7 @@ const CONFIG = {
   SUPABASE_URL: "https://oclooapdgxopjfxxkmjq.supabase.co",
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9jbG9vYXBkZ3hvcGpmeHhrbWpxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMDA5ODcsImV4cCI6MjExMjg3Njk4N30.EYtdOytiaXI4mhqumQ8aK68CpCAlntDSgNxXDviDXMY",
   COINGECKO_API_KEY: "",
-  ONRAMP_URL: "https://www.moonpay.com/buy/sol",
+  ONRAMP_URL: "https://buy.moonpay.com/",
   SOLANA_RPC: "https://api.mainnet-beta.solana.com",
   // Public RPC fallbacks: the main endpoint rate-limits/403s browsers, so
   // rpc() walks this list and sticks to whichever endpoint answers.
@@ -2318,44 +2329,84 @@ function tokenSelect(id,selected,onchange){
   return '<select class="selector" id="'+id+'" '+(onchange?'onchange="'+onchange+'"':"")+'>'
     +TOKENS.map(t=>'<option value="'+t.symbol+'"'+(t.symbol===selected?" selected":"")+'>'+t.symbol+'</option>').join("")+'</select>';
 }
-function openAddFunds(){
-  const sol=tokenBy("SOL"); addAmount=100;
-  openModal(modalHead("Add funds","Get money into your Tokay Agent wallet")
-    +'<div class="chartcard" style="margin:16px 0"><small>YOU RECEIVE</small><div class="price" id="addRecv">'+(sol.price?(100/sol.price).toFixed(2)+" SOL":"—")+'</div><span class="up" id="addRecvSub">≈ $100.00 · '+(sol.price?"live CoinGecko price":"loading live price…")+'</span></div>'
-    +'<div class="pills" id="addPills">'+[20,50,100].map((a,i)=>'<button class="pill'+(a===100?" on":"")+'" onclick="setAddAmount(this,'+a+')">$'+a+'</button>').join("")
-    +'<button class="pill" onclick="setAddAmount(this,0)">Custom</button></div>'
-    +'<button class="optrow" onclick="buyWithCard()"><span class="oic">'+I.card+'</span><span><b>Buy with card or bank</b><span>Buy SOL or USDC directly through our payment provider. Identity check may be required by the provider.</span></span><span style="margin-left:auto;font-size:20px">›</span></button>'
-    +'<button class="optrow" onclick="openReceive()"><span class="oic">'+I.qr+'</span><span><b>Receive crypto</b><span>Show your QR code and Solana address.</span></span><span style="margin-left:auto;font-size:20px">›</span></button>'
-    +'<button class="optrow" onclick="fromExchange()"><span class="oic">'+I.bank+'</span><span><b>From an exchange</b><span>Withdraw from Binance or another exchange to your address.</span></span><span style="margin-left:auto;font-size:20px">›</span></button>'
-    +'<div class="small" style="text-align:left">Card purchases go through a licensed on-ramp provider. Tokay Agent never sees or stores your card details.</div>');
+let addAmount=50, addMethod="card";
+function addEstSol(){ const sol=tokenBy("SOL"); return sol.price?(addAmount/sol.price):null; }
+function addStepsHtml(step){ return '<div class="addsteps">'+[1,2,3].map(i=>'<i class="'+(i<=step?"on":"")+'"></i>').join("")+'</div><div class="small" style="text-align:left;margin-top:6px">Step '+step+' of 3</div>'; }
+function openAddFunds(){ addAmount=50; addMethod="card"; addStep1(); }
+function addStep1(){
+  const est=addEstSol();
+  openModal(modalHead("Add funds","Get money into your Tokay Agent wallet")+addStepsHtml(1)
+    +'<div class="amtbox"><small>HOW MUCH DO YOU WANT TO ADD?</small>'
+    +'<div class="amtrow"><span>$</span><input id="addAmtInput" type="number" min="1" step="any" value="'+addAmount+'" oninput="addAmtTyped(this.value)"></div>'
+    +'<div class="hint" id="addEst">'+(est!=null?"≈ "+est.toFixed(4)+" SOL at the live CoinGecko price":"Loading live SOL price…")+'</div></div>'
+    +'<div class="pills" id="addPills" style="margin-top:13px;justify-content:center">'+[10,20,50,100].map(a=>'<button class="pill'+(a===addAmount?" on":"")+'" onclick="setAddAmount(this,'+a+')">$'+a+'</button>').join("")+'</div>'
+    +'<div class="small" style="text-align:left;margin-top:13px">Estimate only. The payment provider adds its own fees, so the SOL you receive will be a little less. Final amount is shown before you pay.</div>'
+    +'<button class="btn primary block" style="margin-top:14px" onclick="addStep2()">Continue</button>');
 }
-let addAmount=100;
+function addAmtTyped(v){
+  const n=parseFloat(v); if(n>0) addAmount=n;
+  document.querySelectorAll("#addPills .pill").forEach(p=>p.classList.toggle("on",parseFloat(p.textContent.replace("$",""))===addAmount));
+  const est=addEstSol(), el=$("addEst");
+  if(el) el.textContent=est!=null?"≈ "+est.toFixed(4)+" SOL at the live CoinGecko price":"Loading live SOL price…";
+}
 function setAddAmount(el,amt){
-  if(!amt){
-    const entered=parseFloat(prompt("How much do you want to add, in dollars?","100"));
-    if(!(entered>0)) return;
-    amt=entered;
-  }
-  document.querySelectorAll("#addPills .pill").forEach(p=>p.classList.remove("on")); el.classList.add("on");
   addAmount=amt;
-  const sol=tokenBy("SOL");
-  $("addRecv").textContent=sol.price?(addAmount/sol.price).toFixed(2)+" SOL":"—";
-  const sub=$("addRecvSub");
-  if(sub) sub.textContent="≈ "+fmtUsd(addAmount)+" · "+(sol.price?"live CoinGecko price":"loading live price…");
+  document.querySelectorAll("#addPills .pill").forEach(p=>p.classList.remove("on")); el.classList.add("on");
+  const inp=$("addAmtInput"); if(inp) inp.value=amt;
+  addAmtTyped(amt);
+}
+function addSummaryHtml(){
+  const est=addEstSol();
+  return '<div class="chartcard" style="margin:14px 0"><small>YOU ADD</small><div class="price">'+fmtUsd(addAmount)+'</div><span class="up">'+(est!=null?"≈ "+est.toFixed(4)+" SOL before provider fees":"SOL estimate loading…")+'</span></div>';
+}
+function addStep2(){
+  if(!(addAmount>0)){ toast("Enter an amount first."); return; }
+  const methods=[
+    ["card",I.card,"Card","Debit or credit card. Fastest way to buy SOL."],
+    ["bank",I.bank,"Bank transfer","Pay from your bank account through the provider."],
+    ["receive",I.qr,"Receive from exchange","Send SOL you already own to your address or QR."]
+  ];
+  openModal(modalHead("How do you want to pay?","Choose a payment method")+addStepsHtml(2)+addSummaryHtml()
+    +methods.map(m=>'<button class="optrow methodcard'+(addMethod===m[0]?" sel":"")+'" onclick="setAddMethod(\''+m[0]+'\')"><span class="oic">'+m[1]+'</span><span><b>'+m[2]+'</b><span>'+m[3]+'</span></span><span class="tick">'+(addMethod===m[0]?"✓":"")+'</span></button>').join("")
+    +'<button class="btn primary block" style="margin-top:16px" onclick="addStep3()">Continue</button>'
+    +'<button class="btn ghost block" onclick="addStep1()">Back</button>');
+}
+function setAddMethod(m){ addMethod=m; addStep2(); }
+function addStep3(){
+  if(addMethod==="receive"){ addReceiveStep(); return; }
+  const label=addMethod==="card"?"card":"bank transfer";
+  openModal(modalHead("Pay by "+label,"Secure checkout with our licensed provider")+addStepsHtml(3)+addSummaryHtml()
+    +'<div class="guardbox"><b>Your card stays private.</b> You will enter your '+label+' details on the provider\'s secure page in a new tab. Tokay Agent never sees or stores your card numbers.</div>'
+    +'<div class="small" style="text-align:left;margin-top:12px">The provider may ask for an ID check. Availability, limits and fees depend on your country, and the final SOL amount is confirmed on their page before you pay. If your wallet address is not filled in, paste it there:</div>'
+    +'<label>Your Solana address</label><div class="addrbox">'+esc(wallet.address)+'</div>'
+    +'<button class="btn ghost block" onclick="copyText(\''+wallet.address+'\')">Copy address</button>'
+    +'<button class="btn primary block" style="margin-top:10px" onclick="buyWithCard()">Open secure checkout</button>'
+    +'<button class="btn ghost block" onclick="addPaidRefresh()">I\'ve paid — refresh balance</button>'
+    +'<button class="btn ghost block" onclick="addStep2()">Back</button>');
+}
+function addReceiveStep(){
+  openModal('<div style="text-align:center">'+modalHead("Receive from exchange","Withdraw SOL to your Tokay Agent wallet")+addStepsHtml(3)
+    +'<div class="guardbox" style="text-align:left"><b>1.</b> Open your exchange app and choose Withdraw.<br><b>2.</b> Pick SOL and the <b>Solana</b> network.<br><b>3.</b> Scan this QR or paste your address.</div>'
+    +'<div class="qrbox" id="addRecvQr"></div>'
+    +'<div class="addrbox">'+esc(wallet.address)+'</div>'
+    +'<div class="warnbox" style="text-align:left">Solana network only. Sending from another network can lose your funds.</div>'
+    +'<div class="btnrow"><button class="btn" onclick="copyText(\''+wallet.address+'\')">Copy address</button>'
+    +'<button class="btn ghost" onclick="addPaidRefresh()">I\'ve sent it — refresh balance</button></div>'
+    +'<button class="btn ghost block" onclick="addStep2()">Back</button></div>');
+  drawQR("addRecvQr",wallet.address,196);
 }
 function buyWithCard(){
-  const url=CONFIG.ONRAMP_URL+"?walletAddress="+encodeURIComponent(wallet.address)+"&fiatAmount="+addAmount;
-  window.open(url,"_blank");
-  toast("Opening the card payment provider in a new tab.");
+  const params=new URLSearchParams({currencyCode:"sol",baseCurrencyCode:"usd",baseCurrencyAmount:String(addAmount),walletAddress:wallet.address});
+  if(addMethod==="card") params.set("paymentMethod","credit_debit_card");
+  window.open(CONFIG.ONRAMP_URL+"?"+params.toString(),"_blank");
+  toast("Opening secure checkout in a new tab. Come back here after paying.");
 }
-function fromExchange(){
-  openModal(modalHead("From an exchange","Withdraw SOL or USDC to your Tokay Agent wallet.")
-    +'<div class="guardbox"><b>1.</b> Open your exchange app and choose Withdraw.<br><b>2.</b> Pick SOL or USDC and the <b>Solana</b> network.<br><b>3.</b> Paste your address below and confirm.</div>'
-    +'<label>Your Solana address</label><div class="addrbox">'+esc(wallet.address)+'</div>'
-    +'<div class="warnbox">Solana network only. Sending from another network can lose your funds.</div>'
-    +'<button class="btn primary block" onclick="copyText(\''+wallet.address+'\')">Copy address</button>'
-    +'<button class="btn ghost block" onclick="openReceive()">Show QR instead</button>');
+async function addPaidRefresh(){
+  toast("Checking your balance…");
+  await refreshWalletBalances(true);
+  toast(balance>0?"Balance updated: "+fmtUsd(balance):"Nothing received yet. It can take a few minutes — try again soon.");
 }
+function fromExchange(){ addMethod="receive"; addReceiveStep(); }
 function openSend(prefillAddr){
   const sol=tokenBy("SOL");
   openModal(modalHead("Send","Solana mainnet · you sign in your wallet")
