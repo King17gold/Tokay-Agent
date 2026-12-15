@@ -228,6 +228,32 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .dexrow{display:grid;grid-template-columns:34px 1.5fr 1fr 1fr 1fr;gap:12px;align-items:center;padding:13px 0;border-top:1px solid #E0DAC9}
 .dexrow:first-of-type{border-top:0}.dexrow b{display:block}.dexrow span{color:#5A6B60;font-size:12px;font-weight:750}
 @media(max-width:640px){.dexrow{grid-template-columns:1.4fr 1fr 1fr}.dexrow .mrank,.dexrow .dexvol{display:none}}
+
+.mlist-scroll{max-height:648px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#00B14F #E7EFE6;padding-right:4px;overscroll-behavior:contain}
+.mlist-scroll::-webkit-scrollbar{width:8px}
+.mlist-scroll::-webkit-scrollbar-track{background:#E7EFE6;border-radius:99px}
+.mlist-scroll::-webkit-scrollbar-thumb{background:#00B14F;border-radius:99px}
+.mlist-scroll::-webkit-scrollbar-thumb:hover{background:#009E4A}
+.mrow{transition:background .18s}
+.mrow:hover{background:rgba(0,177,79,.06)}
+.seemore{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:10px 0 6px;padding:13px;border:1.5px dashed #9CC7AC;background:#E6F7EE;color:#0B4D2A;border-radius:16px;font-weight:900;font-size:14px;cursor:pointer;transition:transform .15s,background .15s}
+.seemore:hover{background:#D6F0E0}.seemore:active{transform:scale(.985)}
+.seemore svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.seemore[disabled]{opacity:.6;cursor:wait}
+.listmeta{display:flex;align-items:center;gap:8px;padding:10px 2px 2px;color:#4C5D52;font-size:12.5px;font-weight:800}
+.livedot{width:9px;height:9px;border-radius:50%;background:#00B14F;box-shadow:0 0 0 0 rgba(0,177,79,.5);animation:livepulse 1.8s infinite;flex:none}
+@keyframes livepulse{0%{box-shadow:0 0 0 0 rgba(0,177,79,.45)}70%{box-shadow:0 0 0 8px rgba(0,177,79,0)}100%{box-shadow:0 0 0 0 rgba(0,177,79,0)}}
+.dexcard{display:grid;grid-template-columns:34px 1.6fr 1fr 1.1fr 1fr;gap:12px;align-items:center;padding:14px 10px;margin:8px 0;background:#FAF9F6;border:1.5px solid #E0DAC9;border-radius:18px;transition:transform .18s,border-color .18s,box-shadow .18s;animation:up .5s both}
+.dexcard:hover{transform:translateY(-2px);border-color:#9CC7AC;box-shadow:0 8px 22px rgba(11,36,25,.10)}
+.dexcard:active{transform:scale(.99)}
+.dexbadge{display:inline-block;background:#EDF4F0;border:1px solid #C9DDCF;color:#0B4D2A;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:900;text-transform:capitalize}
+.pctpill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:900}
+.pctpill.up{background:#E0F5E8;color:#007A36}.pctpill.down{background:#FFE7EC;color:#C2183F}
+.liqbar{height:7px;background:#E7EFE6;border-radius:99px;overflow:hidden;margin-top:6px}
+.liqbar i{display:block;height:100%;background:linear-gradient(90deg,#00B14F,#35E07F);border-radius:99px;transition:width .6s}
+.dexlogo{width:44px;height:44px;border-radius:50%;background:#EDF4F0;display:grid;place-items:center;font-weight:900;color:#0B4D2A;overflow:hidden;flex:none}
+.dexlogo img{width:100%;height:100%;object-fit:cover}
+@media(max-width:640px){.dexcard{grid-template-columns:1.5fr 1fr 1fr}.dexcard .mrank,.dexcard .dexvol{display:none}.mlist-scroll{max-height:560px}}
 .mini{display:block;width:84px;height:34px;background:none}.mini .line{fill:none;stroke:var(--green);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.mini .area{fill:rgba(0,177,79,.15);stroke:none}.mini.down .line{stroke:var(--red)}.mini.down .area{fill:rgba(255,77,109,.14)}
 /* Settings */
 .profilecard{background:var(--dark);color:#fff;border-radius:24px;padding:18px;display:flex;gap:15px;align-items:center;flex-wrap:wrap}
@@ -409,7 +435,9 @@ const TOKENS = [
   {symbol:"RAY",name:"Raydium",id:"raydium",mint:"4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",decimals:6,color:"#5B6ABF",price:null,base:4.62,change:null,volume:null,image:""},
   {symbol:"PYTH",name:"Pyth Network",id:"pyth-network",mint:"HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3",decimals:6,color:"#6C4CF1",price:null,base:0.16,change:null,volume:null,image:""}
 ];
-const tokenBy = sym => TOKENS.find(t=>t.symbol===String(sym||"").toUpperCase()) || TOKENS[0];
+const DYN_TOKENS={};
+const tokenBy = sym => TOKENS.find(t=>t.symbol===String(sym||"").toUpperCase()) || DYN_TOKENS[String(sym||"")] || Object.values(DYN_TOKENS).find(t=>t.symbol===String(sym||"").toUpperCase()) || TOKENS[0];
+function registerToken(t){ if(t&&t.id) DYN_TOKENS[t.id]=t; return t; }
 // Last successful CoinGecko prices, cached so the app renders real (delayed)
 // numbers immediately instead of blanks while the network catches up.
 function loadPriceCache(){
@@ -958,58 +986,75 @@ async function gt(path){
   if(!r.ok) throw new Error("GeckoTerminal "+r.status);
   return r.json();
 }
-function normPool(p){
+function normPool(p,included){
   const a=(p&&p.attributes)||{}, rel=(p&&p.relationships)||{};
+  const baseId=rel.base_token&&rel.base_token.data&&rel.base_token.data.id;
+  const dexId=rel.dex&&rel.dex.data&&rel.dex.data.id;
+  const base=included&&baseId?included[baseId]:null, dexEnt=included&&dexId?included[dexId]:null;
   return { name:a.name||"Pool", address:a.address||"",
     price:parseFloat(a.base_token_price_usd),
     change24:parseFloat(a.price_change_percentage&&a.price_change_percentage.h24),
+    change1h:parseFloat(a.price_change_percentage&&a.price_change_percentage.h1),
     liquidity:parseFloat(a.reserve_in_usd),
     volume24:parseFloat(a.volume_usd&&a.volume_usd.h24),
     fdv:parseFloat(a.fdv_usd),
-    dex:(rel.dex&&rel.dex.data&&rel.dex.data.id)||"" };
+    image:(base&&base.attributes&&base.attributes.image_url)||"",
+    tokenName:(base&&base.attributes&&base.attributes.name)||"",
+    dex:(dexEnt&&dexEnt.attributes&&dexEnt.attributes.name)||dexId||"" };
 }
+function includedMap(j){ const m={}; (j.included||[]).forEach(x=>{m[x.id]=x;}); return m; }
 async function dexTrendingPools(force){
-  const cached=store.get("dexTrending",null);
+  const cached=store.get("dexTrending2",null);
   if(!force&&cached&&cached.pools&&cached.pools.length&&Date.now()-cached.at<5*60*1000)
-    return {pools:cached.pools,stale:false};
+    return {pools:cached.pools,stale:false,at:cached.at};
   try{
-    const j=await gt("/networks/solana/trending_pools?page=1");
-    const pools=(j.data||[]).map(normPool).filter(x=>x.name).slice(0,5);
+    const j=await gt("/networks/solana/trending_pools?include=base_token,dex&page=1");
+    const inc=includedMap(j);
+    const pools=(j.data||[]).map(x=>normPool(x,inc)).filter(x=>x.name).slice(0,5);
     if(!pools.length) throw new Error("No pools returned");
-    store.set("dexTrending",{at:Date.now(),pools:pools});
-    return {pools:pools,stale:false};
+    store.set("dexTrending2",{at:Date.now(),pools:pools});
+    return {pools:pools,stale:false,at:Date.now()};
   }catch(e){
-    if(cached&&cached.pools&&cached.pools.length) return {pools:cached.pools,stale:true};
+    if(cached&&cached.pools&&cached.pools.length) return {pools:cached.pools,stale:true,at:cached.at};
     throw e;
   }
 }
 async function tokenTopPools(mint){
   const j=await gt("/networks/solana/tokens/"+encodeURIComponent(mint)+"/pools?page=1");
-  return (j.data||[]).map(normPool).sort((a,b)=>(b.liquidity||0)-(a.liquidity||0));
+  return (j.data||[]).map(x=>normPool(x)).sort((a,b)=>(b.liquidity||0)-(a.liquidity||0));
 }
-function dexPoolRows(pools){
-  return pools.map((x,i)=>'<div class="dexrow"><div class="mrank">#'+(i+1)+'</div>'
-    +'<div><b>'+esc(x.name)+'</b><span>'+esc(x.dex||"Solana DEX")+' · liquidity '+fmtBig(x.liquidity)+'</span></div>'
-    +'<div class="num"><b>'+fmtPrice(x.price)+'</b><span class="'+pctClass(x.change24)+'">'+pct(x.change24)+' 24h</span></div>'
-    +'<div class="num"><b>'+fmtBig(x.liquidity)+'</b><span>liquidity</span></div>'
-    +'<div class="num dexvol"><b>'+fmtBig(x.volume24)+'</b><span>24h volume</span></div></div>').join("");
+function agoText(at){ if(!at) return ""; const sec=Math.max(0,Math.round((Date.now()-at)/1000));
+  return sec<8?"just now":sec<60?sec+"s ago":Math.round(sec/60)+"m ago"; }
+function dexPoolRows(pools,at){
+  const topLiq=Math.max.apply(null,pools.map(x=>x.liquidity||0).concat([1]));
+  const head='<div class="listmeta"><span class="livedot"></span>Live on-chain pools'+(at?' · updated '+agoText(at):"")+'</div>';
+  return head+pools.map((x,i)=>{
+    const up=(x.change24||0)>=0, liqPct=Math.max(3,Math.round((x.liquidity||0)/topLiq*100));
+    const logo=x.image?'<div class="dexlogo"><img src="'+esc(x.image)+'" alt="" loading="lazy" onerror="this.parentNode.textContent=\''+esc((x.name||"?")[0])+'\'"></div>'
+      :'<div class="dexlogo">'+esc((x.name||"?")[0])+'</div>';
+    return '<div class="dexcard" style="animation-delay:'+(i*70)+'ms"><div class="mrank">#'+(i+1)+'</div>'
+    +'<div class="tokcell">'+logo+'<div><b>'+esc(x.name)+'</b><span class="dexbadge">'+esc(x.dex||"Solana DEX")+'</span></div></div>'
+    +'<div class="num"><b>'+fmtPrice(x.price)+'</b><span class="pctpill '+(up?"up":"down")+'">'+(up?"▲ ":"▼ ")+pct(x.change24)+' 24h</span></div>'
+    +'<div class="num"><b>'+fmtBig(x.liquidity)+'</b><span>liquidity</span><div class="liqbar"><i style="width:'+liqPct+'%"></i></div></div>'
+    +'<div class="num dexvol"><b>'+fmtBig(x.volume24)+'</b><span>24h volume</span></div></div>';
+  }).join("");
 }
 function dexSectionHtml(){
   return '<div class="marketpanel" style="margin-top:14px;padding-top:16px;padding-bottom:8px">'
     +'<h3 style="margin:0 0 4px">Trending on Solana DEX</h3>'
     +'<div class="hint">On-chain DEX data by CoinGecko (GeckoTerminal) · top pools by activity</div>'
-    +'<div id="dexTrending" style="margin-top:8px"><p class="hint" style="padding:12px 0">Loading trending Solana pools…</p></div></div>';
+    +'<div id="dexTrending2" style="margin-top:8px"><p class="hint" style="padding:12px 0">Loading trending Solana pools…</p></div></div>';
 }
 async function loadDexTrending(force){
-  const el=$("dexTrending"); if(!el) return;
+  const el=$("dexTrending2"); if(!el) return;
   try{
     const res=await dexTrendingPools(force);
-    if(!$("dexTrending")) return;
-    $("dexTrending").innerHTML=dexPoolRows(res.pools)
+    if(!$("dexTrending2")) return;
+    $("dexTrending2").innerHTML=dexPoolRows(res.pools,res.at)
       +(res.stale?'<p class="hint" style="padding:8px 0">Showing the last loaded pools — live DEX data is unreachable right now.</p>':"");
   }catch(e){
-    if(!$("dexTrending")) return;
-    $("dexTrending").innerHTML='<p class="hint" style="padding:12px 0">Trending DEX pools could not load right now. '
+    if(!$("dexTrending2")) return;
+    $("dexTrending2").innerHTML='<p class="hint" style="padding:12px 0">Trending DEX pools could not load right now. '
       +'<button class="btn ghost" style="padding:7px 14px" onclick="loadDexTrending(true)">Retry</button></p>';
   }
 }
@@ -1576,7 +1621,7 @@ function goPage(page){
   main.innerHTML='<section class="page on'+(page==="chat"?" noanim":"")+'">'+(views[page]?views[page]():"")+'</section>';
   if(page==="chat") initChat();
   if(page==="home") drawHomeChart(homeRange);
-  if(page==="markets"){ drawMarketsHero(); loadDexTrending(); }
+  if(page==="markets"){ drawMarketsHero(); loadDexTrending(); renderMarketList(); loadMarketCat(marketCat,false); }
   if(page==="wallet") loadWalletPnl();
   renderDynamic();
   window.scrollTo({top:0});
@@ -2567,47 +2612,133 @@ function generatePaymentLink(){
 </script>
 <script>
 /* ---------- Markets ---------- */
-let marketCat="Trending",marketQuery="";
+let marketCat="All",marketQuery="";
+const MARKET_CATS=["All","Trending","Top gainers","Solana ecosystem","Memecoins","Watchlist"];
+const marketState={}; // cat -> {rows,page,exhausted,loading,error,at,finite}
+function cgRowToToken(r,rankOverride){
+  const known=TOKENS.find(t=>t.id===r.id);
+  const t=known||registerToken({symbol:String(r.symbol||"").toUpperCase(),name:r.name||r.symbol,id:r.id,mint:"",decimals:6,color:"#0B7A3E",price:null,base:r.current_price||1,change:null,volume:null,image:""});
+  t.price=r.current_price; t.change=r.price_change_percentage_24h_in_currency!=null?r.price_change_percentage_24h_in_currency:r.price_change_percentage_24h;
+  t.volume=r.total_volume; if(r.image) t.image=r.image;
+  if(r.sparkline_in_7d&&r.sparkline_in_7d.price) t.spark=r.sparkline_in_7d.price;
+  t.rank=rankOverride!=null?rankOverride:(r.market_cap_rank||null);
+  return t;
+}
+async function fetchMarketPage(cat,page){
+  const base="/coins/markets?vs_currency=usd&sparkline=true&price_change_percentage=24h&per_page=100&page="+page;
+  if(cat==="All") return {rows:(await cg(base+"&order=market_cap_desc")).map(r=>cgRowToToken(r))};
+  if(cat==="Solana ecosystem") return {rows:(await cg(base+"&order=market_cap_desc&category=solana-ecosystem")).map(r=>cgRowToToken(r))};
+  if(cat==="Memecoins") return {rows:(await cg(base+"&order=market_cap_desc&category=meme-token")).map(r=>cgRowToToken(r))};
+  if(cat==="Trending"){
+    if(page>1) return {rows:[],finite:true};
+    const j=await cg("/search/trending");
+    const ids=(j.coins||[]).map(c=>c.item&&c.item.id).filter(Boolean);
+    if(!ids.length) return {rows:[],finite:true};
+    const rows=await cg("/coins/markets?vs_currency=usd&sparkline=true&price_change_percentage=24h&per_page=100&ids="+encodeURIComponent(ids.join(",")));
+    const byId={}; rows.forEach(r=>{byId[r.id]=r;});
+    return {rows:ids.map((id,i)=>byId[id]?cgRowToToken(byId[id],i+1):null).filter(Boolean),finite:true};
+  }
+  if(cat==="Top gainers"){
+    if(page>1) return {rows:[],finite:true};
+    const rows=await cg("/coins/markets?vs_currency=usd&order=market_cap_desc&sparkline=true&price_change_percentage=24h&per_page=250&page=1");
+    const sorted=rows.filter(r=>r.price_change_percentage_24h!=null)
+      .sort((a,b)=>b.price_change_percentage_24h-a.price_change_percentage_24h).slice(0,100);
+    return {rows:sorted.map((r,i)=>cgRowToToken(r,i+1)),finite:true};
+  }
+  if(cat==="Watchlist"){
+    if(page>1) return {rows:[],finite:true};
+    return {rows:TOKENS.filter(t=>holdings[t.symbol]>0),finite:true};
+  }
+  return {rows:[]};
+}
+async function loadMarketCat(cat,more){
+  const st=marketState[cat]||(marketState[cat]={rows:[],page:0,exhausted:false,loading:false,error:"",at:0});
+  if(st.loading) return;
+  if(!more&&st.rows.length&&Date.now()-st.at<5*60*1000){ renderMarketList(); return; }
+  if(more&&st.exhausted) return;
+  st.loading=true; st.error=""; renderMarketList();
+  try{
+    const next=more?st.page+1:1;
+    const res=await fetchMarketPage(cat,next);
+    st.rows=more?st.rows.concat(res.rows):res.rows;
+    st.page=next; st.at=Date.now();
+    st.exhausted=!!res.finite||res.rows.length<100;
+  }catch(e){
+    st.error="CoinGecko could not load this list right now. Check your connection and retry.";
+    if(!st.rows.length&&cat==="All") st.rows=[...TOKENS];
+  }
+  st.loading=false; renderMarketList();
+}
+function setMarketCat(cat){ marketCat=cat; marketQuery=""; const inp=$("marketSearch"); if(inp) inp.value="";
+  document.querySelectorAll("[data-mcat]").forEach(b=>b.classList.toggle("on",b.dataset.mcat===cat));
+  loadMarketCat(cat,false); }
 function viewMarkets(){
   const sol=tokenBy("SOL");
-  const cats=["Trending","Top gainers","Solana ecosystem","Memecoins","New listings","Watchlist"];
-  let list=[...TOKENS];
-  if(marketCat==="Top gainers"||marketCat==="Trending") list.sort((a,b)=>b.change-a.change);
-  if(marketCat==="Memecoins") list=list.filter(t=>["BONK","WIF","POPCAT"].includes(t.symbol));
-  if(marketCat==="Solana ecosystem") list=list.filter(t=>t.symbol!=="BTC");
-  if(marketCat==="Watchlist") list=list.filter(t=>holdings[t.symbol]>0);
-  if(marketQuery) list=list.filter(t=>(t.symbol+" "+t.name).toLowerCase().includes(marketQuery.toLowerCase()));
   return '<div class="toprow"><div><h1>Markets</h1><div class="topsub">Live prices, trending tokens and top movers</div></div>'
     +'<span class="verified" style="margin-left:auto;padding:10px 15px;font-size:13px" data-live>● Prices may be delayed</span></div>'
-    +'<div class="searchbar"><span class="ic">'+I.search+'</span><input placeholder="Search any token… SOL, BONK, JUP" value="'+esc(marketQuery)+'" oninput="marketQuery=this.value;refreshMarketList()"></div>'
-    +'<div class="chips">'+cats.map(c=>'<button class="chip'+(marketCat===c?" on":"")+'" onclick="marketCat=\''+c+'\';goPage(\'markets\')">'+c+'</button>').join("")+'</div>'
+    +'<div class="searchbar"><span class="ic">'+I.search+'</span><input id="marketSearch" placeholder="Search any token… SOL, BONK, JUP" value="'+esc(marketQuery)+'" oninput="marketQuery=this.value;refreshMarketList()"></div>'
+    +'<div class="chips">'+MARKET_CATS.map(c=>'<button class="chip'+(marketCat===c?" on":"")+'" data-mcat="'+c+'" onclick="setMarketCat(\''+c+'\')">'+c+'</button>').join("")+'</div>'
     +'<div class="hero-chart"><div><small>SOLANA · SOL / USD</small><div class="price" data-price="SOL">'+(sol.price==null?"—":fmtPrice(sol.price)+' <span class="up">'+pct(sol.change)+'</span>')+'</div>'
     +'<p>'+(liveData&&sol.change!=null?("SOL is "+(sol.change>=0?"up ":"down ")+Math.abs(sol.change).toFixed(1)+"% in 24h. Tap Trade, or ask Tokay why it is moving."):"Loading live CoinGecko prices…")+'</p>'
     +'<div class="btnrow"><button class="btn" onclick="openTrade(\'SOL\')">Trade SOL</button><button class="btn ghost" onclick="askToken(\'SOL\')">Ask Tokay</button></div></div>'
     +'<div id="marketsHero">'+sparkSvg(fallbackSpark(sol),560,110,"bigchart")+'</div></div>'
-    +'<div class="marketpanel" id="marketList">'+marketRows(list)+'</div>'
+    +'<div class="marketpanel" id="marketList"></div>'
     +dexSectionHtml()
     +'<div class="panel" style="margin-top:14px;background:#DFF2E7;border-color:#A9D8BC;display:flex;gap:13px;align-items:center;flex-wrap:wrap">'
     +'<div style="flex:1;min-width:230px"><h3>Not sure what to trade?</h3><p class="hint">Ask Tokay: “Why is BONK pumping?” or “Show me trending Solana tokens with healthy liquidity.”</p></div>'
     +'<button class="btn dark" onclick="goPage(\'chat\')">Ask Tokay</button></div>';
 }
 function marketRows(list){
-  if(!list.length) return '<p class="hint" style="padding:14px 0">No tokens match that search.</p>';
-  return list.map((t,i)=>'<div class="mrow"><div class="mrank">#'+(i+1)+'</div>'
-    +'<div class="tokcell">'+tokenLogo(t)+'<div><b>'+t.name+'</b><span>'+t.symbol+'</span></div></div>'
+  return list.map((t,i)=>'<div class="mrow"><div class="mrank">#'+(t.rank||i+1)+'</div>'
+    +'<div class="tokcell">'+tokenLogo(t)+'<div><b>'+esc(t.name)+'</b><span>'+esc(t.symbol)+'</span></div></div>'
     +'<div class="num"><b>'+fmtPrice(t.price)+'</b><span class="'+pctClass(t.change)+'">'+pct(t.change)+'</span></div>'
     +sparkSvg(t.spark&&t.spark.length>4?t.spark:fallbackSpark(t),90,36,t.change<0?"mini down":"mini")
     +'<div class="num volcell"><b>'+fmtBig(t.volume)+'</b><span>24h volume</span></div>'
-    +'<button class="btn" style="padding:11px 18px" onclick="openTrade(\''+t.symbol+'\')">Trade</button></div>').join("");
+    +'<button class="btn" style="padding:11px 18px" onclick="openTrade(\''+esc(t.id||t.symbol)+'\')">Trade</button></div>').join("");
 }
+let searchTimer=null,searchRows=null,searchFor="";
 function refreshMarketList(){
-  let list=[...TOKENS];
-  if(marketCat==="Top gainers"||marketCat==="Trending") list.sort((a,b)=>b.change-a.change);
-  if(marketCat==="Memecoins") list=list.filter(t=>["BONK","WIF","POPCAT"].includes(t.symbol));
-  if(marketCat==="Solana ecosystem") list=list.filter(t=>t.symbol!=="BTC");
-  if(marketCat==="Watchlist") list=list.filter(t=>holdings[t.symbol]>0);
-  if(marketQuery) list=list.filter(t=>(t.symbol+" "+t.name).toLowerCase().includes(marketQuery.toLowerCase()));
-  const el=$("marketList"); if(el) el.innerHTML=marketRows(list);
+  clearTimeout(searchTimer);
+  const q=marketQuery.trim();
+  if(!q){ searchRows=null; searchFor=""; renderMarketList(); return; }
+  renderMarketList();
+  searchTimer=setTimeout(async()=>{
+    if(marketQuery.trim()!==q) return;
+    try{
+      const j=await cg("/search?query="+encodeURIComponent(q));
+      const ids=(j.coins||[]).slice(0,20).map(c=>c.id);
+      if(!ids.length){ searchRows=[]; searchFor=q; renderMarketList(); return; }
+      const rows=await cg("/coins/markets?vs_currency=usd&sparkline=true&price_change_percentage=24h&per_page=100&ids="+encodeURIComponent(ids.join(",")));
+      const byId={}; rows.forEach(r=>{byId[r.id]=r;});
+      searchRows=ids.map(id=>byId[id]?cgRowToToken(byId[id]):null).filter(Boolean);
+      searchFor=q;
+    }catch(e){ searchRows=null; searchFor=q; }
+    renderMarketList();
+  },450);
+}
+function renderMarketList(){
+  const el=$("marketList"); if(!el) return;
+  const st=marketState[marketCat]||{rows:[],loading:false,error:"",exhausted:false,at:0};
+  const q=marketQuery.trim().toLowerCase();
+  let list=st.rows, note="";
+  if(q){
+    const local=st.rows.filter(t=>(t.symbol+" "+t.name).toLowerCase().includes(q));
+    if(searchRows&&searchFor===marketQuery.trim()){ list=searchRows; note="Search results from CoinGecko"; }
+    else { list=local; note=local.length?"":"Searching CoinGecko…"; }
+  }
+  const head='<div class="listmeta"><span class="livedot"></span>'+esc(note||(marketCat+" · "+st.rows.length+" tokens from CoinGecko"+(st.at?" · updated "+agoText(st.at):"")))+'</div>';
+  let body="";
+  if(st.loading&&!list.length) body='<p class="hint" style="padding:18px 0">Loading '+esc(marketCat)+' tokens from CoinGecko…</p>';
+  else if(st.error&&!list.length) body='<p class="hint" style="padding:18px 0">'+esc(st.error)+' <button class="btn ghost" style="padding:7px 14px" onclick="loadMarketCat(marketCat,false)">Retry</button></p>';
+  else if(!list.length) body='<p class="hint" style="padding:18px 0">'+(marketCat==="Watchlist"&&!q?"Your watchlist is empty — tokens you hold will show here.":"No tokens match that search.")+'</p>';
+  else body=marketRows(list);
+  const more=(!q&&!st.exhausted&&list.length)
+    ?'<button class="seemore" '+(st.loading?"disabled":"")+' onclick="loadMarketCat(marketCat,true)"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>'+(st.loading?"Loading more…":"See more tokens")+'</button>'
+    :(q||st.exhausted?"":'<p class="hint" style="text-align:center;padding:8px 0">That is the full list CoinGecko returned for this tab.</p>');
+  const scrollTop=el.querySelector(".mlist-scroll")?el.querySelector(".mlist-scroll").scrollTop:0;
+  el.innerHTML=head+'<div class="mlist-scroll">'+body+'</div>'+more
+    +(st.error&&list.length?'<p class="hint" style="padding:6px 0">'+esc(st.error)+'</p>':"");
+  const sc=el.querySelector(".mlist-scroll"); if(sc&&scrollTop) sc.scrollTop=scrollTop;
 }
 async function drawMarketsHero(){
   const pts=await chartPoints(tokenBy("SOL"),7);
@@ -2618,8 +2749,8 @@ function askToken(sym){ goPage("chat"); setTimeout(()=>sendChat("Why is "+sym+" 
 /* ---------- Trade popup ---------- */
 let tradeState={symbol:"SOL",side:"long",lev:1};
 function openTrade(symbol){
-  const t=tokenBy(symbol||"SOL");
-  tradeState={symbol:t.symbol,side:"long",lev:1};
+  const t=DYN_TOKENS[symbol]||tokenBy(symbol||"SOL");
+  tradeState={symbol:t.symbol,tokenId:t.id||"",side:"long",lev:1};
   const defaultAmt=balance>0?Math.min(100,balance):"";
   const levOptions=[1,2,3,5].filter(v=>v<=settings.maxLev);
   if(!levOptions.includes(settings.maxLev)) levOptions.push(settings.maxLev);
@@ -2653,7 +2784,7 @@ function setLev(v){
   tradePreview();
 }
 function currentPlan(){
-  const t=tokenBy(tradeState.symbol);
+  const t=DYN_TOKENS[tradeState.tokenId]||tokenBy(tradeState.symbol);
   const tp=parseFloat(($("tradeTp")||{}).value)||8, sl=parseFloat(($("tradeSl")||{}).value)||3;
   return buildPlan(t,tradeState.side,settings.riskPct,tradeState.lev,tp,sl);
 }
