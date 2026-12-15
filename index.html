@@ -549,6 +549,11 @@ const CONFIG = {
   // as a fallback; add a Jupiter API key here for higher rate limits.
   JUPITER_API_BASE: "https://api.jup.ag/swap/v1",
   JUPITER_LITE_BASE: "https://lite-api.jup.ag/swap/v1",
+  // Jupiter Trigger V2 (OCO take-profit + stop-loss). Needs the API key
+  // below plus a one-time vault onboarding on jup.ag; $10 minimum order,
+  // 0.1% fee, beta. Without a key (or under $10) Tokay uses its own
+  // watcher instead — see createTpSlAfterBuy.
+  JUPITER_TRIGGER_BASE: "https://api.jup.ag/trigger/v2",
   JUPITER_API_KEY: ""
 };
 const $ = id => document.getElementById(id);
@@ -878,18 +883,35 @@ async function refreshWalletBalances(force){
           jobs.push({t:t,ata:associatedTokenAddress(web3,owner,new web3.PublicKey(t.mint),new web3.PublicKey(pid)).toBase58()});
         });
       });
-      const res=await rpc("getMultipleAccounts",
-        [jobs.map(j=>j.ata),{encoding:"jsonParsed",commitment:"confirmed"}]);
-      const values=(res&&res.value)||[];
+      /* Chunked: PublicNode caps getMultipleAccounts at 10 accounts
+         (14 jobs in one call 403s there, 429/403 elsewhere, and the
+         whole ATA path silently failed -> SOL-only balance). Batches
+         of 8, sequential, each walking the RPC fallbacks. A token is
+         only "checked empty" when BOTH its ATA reads succeeded. */
+      const found=new Set(), readOk=new Set();
+      let chunksOk=0;
+      for(let start=0;start<jobs.length;start+=8){
+        const chunk=jobs.slice(start,start+8);
+        try{
+          const res=await rpc("getMultipleAccounts",
+            [chunk.map(j=>j.ata),{encoding:"jsonParsed",commitment:"confirmed"}]);
+          const values=(res&&res.value)||[];
+          if(values.length!==chunk.length) throw new Error("Short getMultipleAccounts result");
+          chunksOk++;
+          values.forEach((acc,i)=>{
+            readOk.add(chunk[i].t.symbol+"|"+chunk[i].ata);
+            if(!acc) return;
+            found.add(chunk[i].t.symbol);
+            addAccount({pubkey:chunk[i].ata,account:acc});
+          });
+        }catch(e){ /* other chunks / scan fallback still get a chance */ }
+      }
+      if(!chunksOk) throw new Error("ATA batch unreachable");
       ataOk=true; tokenScanOk=true;
-      const found=new Set();
-      values.forEach((acc,i)=>{
-        if(!acc) return;
-        found.add(jobs[i].t.symbol);
-        addAccount({pubkey:jobs[i].ata,account:acc});
-      });
       TOKENS.filter(t=>t.mint&&t.symbol!=="SOL").forEach(t=>{
-        if(!found.has(t.symbol)) checkedEmpty.add(t.symbol);
+        const mine=jobs.filter(j=>j.t.symbol===t.symbol);
+        if(!found.has(t.symbol)&&mine.every(j=>readOk.has(t.symbol+"|"+j.ata)))
+          checkedEmpty.add(t.symbol);
       });
     }catch(e){ /* ATA path unavailable: fall through to scans below */ }
     if(!ataOk){
@@ -2073,6 +2095,29 @@ window.addEventListener("resize",()=>{
   candleResizeTimer=setTimeout(initCandleCharts,180);
 });
 
+
+function authLeft(signup){
+  const phone = signup
+    ? '<div class="phone"><div class="notch"></div>'
+      +'<div class="ph-top">'+logoMark("sm")+'<div><b>Tokay Agent</b><span>Wallet ready</span></div></div>'
+      +'<div class="ph-balance"><small>Available wallet</small><b>$0.00</b><span>Solana mainnet · generated for you</span></div>'
+      +'<div class="reply">Your wallet is ready. Add funds, ask me anything, or create a payment link.</div>'
+      +'<div class="confirmbar">Start chatting</div></div>'
+    : '<div class="phone"><div class="notch"></div>'
+      +'<div class="ph-top">'+logoMark("sm")+'<div><b>Tokay Agent</b><span>Online · live market data</span></div></div>'
+      +'<div class="bubble">Long SOL, risk 1%, TP 8%, SL 3%</div>'
+      +'<div class="reply">Plan ready. I checked your risk rules first — confirm when you are ready.</div>'
+      +'<div class="chartcard"><small>SOL / USD · LIVE CHART</small><div class="price" data-price-only="SOL">—</div>'
+      +'<svg class="spark" viewBox="0 0 100 56" preserveAspectRatio="none"><path class="area" d="M0 44 L18 38 L34 42 L52 28 L70 32 L86 18 L100 12 L100 56 L0 56 Z"/><path class="line" pathLength="100" d="M0 44 L18 38 L34 42 L52 28 L70 32 L86 18 L100 12"/></svg></div>'
+      +'<div class="confirmbar">Confirm trade</div></div>';
+  return '<div class="authleft">'
+    +'<div class="logo" style="position:relative;z-index:3">'+logoMark()+'<span>Tokay Agent</span></div>'
+    +'<h1>Ask anything. <em>Trade with rules.</em> Pay in any token.</h1>'
+    +'<p>Your personal crypto agent on Solana, with live CoinGecko data, a wallet generated for you, and OwoMint checkout inside chat.</p>'
+    +'<div class="livepill" data-live>● Prices may be delayed</div>'
+    +'<div class="floatcard"><b>Position ready</b><span>Risk guard checked · TP/SL set</span></div>'
+    +phone+'</div>';
+}
 function renderAuth(){
   const signup = authMode==="signup";
   const right = signup
@@ -3311,7 +3356,7 @@ function planCardHtml(plan){
     +'" data-plan-sl="'+plan.slPct+'" data-plan-entry="'+plan.entry+'" data-plan-publish="'+(plan.publish?1:0)+'"';
   return '<div class="plancard"'+data+'><h4>Position ready</h4>'
     +'<p>'+(plan.side==="long"?"Long":"Short")+' '+plan.token+' · plan '+plan.lev+'x · risk '+plan.riskPct+'% of balance ('+fmtUsd(plan.riskAmount)+'). Margin '+fmtUsd(plan.margin)+'.</p>'
-    +'<p>Confirm opens a real <b>spot</b> position here via Jupiter with your '+fmtUsd(plan.margin)+' margin'+(plan.publish?' and publishes it on Bots':'')+'. Automatic TP/SL and leveraged perps are not live yet — TP/SL below are your plan rules.</p>'
+    +'<p>Confirm opens a real <b>spot</b> position here via Jupiter with your '+fmtUsd(plan.margin)+' margin'+(plan.publish?' and publishes it on Bots':'')+'. Automatic TP/SL is on by default on the confirm sheet (Jupiter OCO when eligible — $10+ trade and a Jupiter API key — otherwise a Tokay watcher while the app is open). Leveraged perps are not live yet.</p>'
     +'<div class="tpbar"></div><div class="marks"><span class="sl">SL '+(plan.side==="long"?"-":"+")+plan.slPct+'% · '+fmtPrice(plan.slPrice)+'</span><span>Entry '+fmtPrice(plan.entry)+'</span><span class="tp">TP +'+plan.tpPct+'% · '+fmtPrice(plan.tpPrice)+'</span></div>'
     +'<div class="btnrow"><button type="button" class="btn" data-plan-action="confirm" data-plan-id="'+id+'">Confirm trade</button>'
     +'<button type="button" class="btn ghost" data-plan-action="edit" data-plan-id="'+id+'">Edit</button></div></div>';
@@ -3367,8 +3412,12 @@ window.openTradeFromPlan=openTradeFromPlan;
    Long = buy the token spot (with SOL; long SOL itself buys with USDC).
    Short = sell the held token spot (to SOL; short SOL sells to USDC).
    Amount spent/sold = plan margin in USD. There is no borrowing and no
-   leveraged perp yet, and TP/SL are plan rules, not automatic orders —
-   the confirm sheet says so before the user signs. */
+   leveraged perp yet. Automatic TP/SL (toggle on the confirm sheet,
+   default on for longs) places Jupiter Trigger V2 OCO exit orders when
+   eligible ($10+ and an API key, vault onboarded on jup.ag), otherwise
+   a Tokay watcher that checks CoinGecko every 30s while the app is open
+   and sells via Jupiter when TP or SL hits. Shorts are spot sells, so
+   no position remains and no TP/SL orders are created for them. */
 let tradeExec=null;
 async function resolveTradeToken(plan){
   let token=TOKENS.find(t=>t.symbol===plan.token)
@@ -3403,23 +3452,29 @@ async function prepareTradeExec(plan){
   const fromPrice=assetPrice(from.symbol);
   if(!fromPrice) throw new Error("No live CoinGecko price for "+from.symbol+" right now. Try again in a moment.");
   const held=Number(holdings[from.symbol])||0;
+  const heldUsd=held*fromPrice;
   const solPrice=assetPrice("SOL")||0;
   /* Keep SOL aside for network fee + possible token-account rent. */
   const reserveUsd=from.symbol==="SOL"?0.0045*solPrice:0;
-  const maxSpendUsd=held*fromPrice-reserveUsd;
-  if(!(held>0)||!(maxSpendUsd>0)){
-    if(plan.side==="short"&&token.symbol!=="SOL")
-      throw new Error("You do not hold any "+token.symbol+", so there is nothing to sell. Spot short here means selling a token you hold — Tokay cannot borrow or open a leveraged short yet.");
-    if(plan.side==="long"&&token.symbol==="SOL")
-      throw new Error("Buying more SOL spot needs USDC in your wallet, and you do not hold enough USDC (your SOL is already your long SOL exposure). Add funds or swap into USDC first.");
-    throw new Error("You need "+from.symbol+" in your wallet to open this spot trade"+(from.symbol==="SOL"?" (plus a little extra SOL for fees)":"")+". Add funds first — nothing was placed.");
+  const maxSpendUsd=heldUsd-reserveUsd;
+  /* Most the user can actually put in, floored to whole cents so the
+     one-tap "Use max" amount always requotes cleanly. */
+  const maxUsd=Math.max(0,Math.floor(maxSpendUsd*100)/100);
+  if(!(held>0)||plan.margin>maxSpendUsd+0.001){
+    /* Not enough of the funding token: hand the exact numbers to the
+       confirm sheet (needed vs held + Use max) instead of silently
+       capping the trade or greying Confirm out with a vague message. */
+    return {insufficient:true,plan:plan,token:token,from:from,to:to,held:held,
+      heldUsd:heldUsd,maxSpendUsd:maxSpendUsd,maxUsd:maxUsd,reserveUsd:reserveUsd,
+      needUsd:plan.margin,atomicIn:0n,spendUsd:0,quote:null};
   }
   const spendUsd=Math.min(plan.margin,maxSpendUsd);
   const atomicIn=BigInt(Math.floor(spendUsd/fromPrice*Math.pow(10,from.decimals)));
   if(!(atomicIn>0n)) throw new Error("That margin is too small to trade after fees. Nothing was placed.");
   const quote=await jupiterQuote(from,to,atomicIn);
   return {plan:plan,token:token,from:from,to:to,atomicIn:atomicIn,spendUsd:spendUsd,
-    capped:spendUsd<plan.margin-0.01,quote:quote,
+    held:held,heldUsd:heldUsd,maxUsd:maxUsd,
+    capped:spendUsd<plan.margin-0.001,quote:quote,
     outLabel:formatUnits(BigInt(quote.outAmount),to.decimals),
     minLabel:formatUnits(BigInt(quote.otherAmountThreshold||quote.outAmount),to.decimals)};
 }
@@ -3430,15 +3485,37 @@ function openTradeConfirm(plan,opts){
   if(!(plan.margin>0)){ toast("That plan has no margin. Edit the amount first."); return; }
   const publishOn=opts.publish!=null?!!opts.publish:(plan.publish!=null?!!plan.publish:!!settings.publishDefault);
   const canPublish=wallet&&(wallet.kind==="email"||wallet.kind==="google");
+  /* Automatic TP/SL: on by default for longs. A short here is a spot
+     sell, so no position remains to exit and the toggle is explained
+     as not applicable instead of pretending orders will be placed. */
+  const isLong=plan.side==="long";
+  const autoTpSlOn=isLong?(opts.autoTpSl!=null?!!opts.autoTpSl:true):false;
+  const ocoEligible=plan.margin>=10&&!!CONFIG.JUPITER_API_KEY;
+  const autoTpSlHint=!isLong
+    ? "Not applicable to a spot sell — you are selling what you hold, so there is no position left for Tokay to exit. No TP/SL orders will be created for this trade."
+    : "After your buy confirms, Tokay places take-profit + stop-loss exit orders at the prices above. "
+      +(ocoEligible
+        ? "This trade can use Jupiter Trigger OCO orders (beta, $10 minimum, 0.1% fee; Jupiter holds the exit amount in its vault). If Jupiter or its vault setup fails, Tokay falls back to its watcher and tells you why."
+        : "Jupiter OCO orders need a $10+ trade and a Jupiter API key configured in Tokay"
+          +(plan.margin<10?" — this trade is under $10":"")
+          +", so Tokay's watcher will be used: it checks the CoinGecko price every 30 seconds while the app is open and sells via Jupiter when TP or SL hits. Signing may prompt, and if the app is closed nothing sells.");
   tradeExec=null;
-  openModal(modalHead("Confirm trade",(plan.side==="long"?"Long ":"Short ")+plan.token+" · real spot position via Jupiter")
+  openModal(modalHead("Confirm trade",(isLong?"Long ":"Short ")+plan.token+" · real spot position via Jupiter")
     +'<div id="tradeQuoteRows"><div class="guardbox">Getting a live Jupiter quote…</div></div>'
     +kv("Entry (plan)",fmtPrice(plan.entry))
-    +kv("Take-profit rule","+"+plan.tpPct+"% · "+fmtPrice(plan.tpPrice))
-    +kv("Stop-loss rule","-"+plan.slPct+"% · "+fmtPrice(plan.slPrice))
+    +kv("Take-profit","+"+plan.tpPct+"% · "+fmtPrice(plan.tpPrice))
+    +kv("Stop-loss","-"+plan.slPct+"% · "+fmtPrice(plan.slPrice))
     +kv("Plan leverage",plan.lev+"x plan · spot execution is 1x")
     +kv("Risk if SL hits",fmtUsd(plan.riskAmount)+" ("+plan.riskPct+"% of balance)")
-    +'<div class="warnbox"><b>Honest status:</b> this opens a real spot position with your '+fmtUsd(plan.margin)+' margin. Automatic TP/SL orders and leveraged perp execution are not live yet, so TP/SL are plan rules you act on — Tokay will not close this for you automatically.</div>'
+    +'<div class="warnbox"><b>Honest status:</b> this opens a real spot position with your '+fmtUsd(plan.margin)+' margin. Leveraged perp execution is not live yet — spot is 1x. '
+    +(isLong
+      ? "With <b>Automatic TP/SL orders</b> on, Tokay places the exit orders described below after the buy; with it off, Tokay will not close this for you."
+      : "This is a spot sell, so no automatic TP/SL orders are created.")
+    +'</div>'
+    +'<div class="panel" style="margin-top:14px;display:flex;gap:12px;align-items:center"><div style="flex:1"><b>Automatic TP/SL orders</b><div class="hint">'+esc(autoTpSlHint)+'</div></div>'
+    +'<button class="switch'+(autoTpSlOn?" on":"")+'" id="tradeAutoTpSlSwitch" '
+    +(isLong?'onclick="this.classList.toggle(\'on\')"':'disabled style="opacity:.4"')
+    +' aria-label="Automatic TP/SL orders"></button></div>'
     +'<div class="panel" style="margin-top:14px;display:flex;gap:12px;align-items:center"><div style="flex:1"><b>Publish this trade</b><div class="hint">'
     +(canPublish?"Show it on Bots under your name with onchain proof after it confirms."
       :"Publishing needs email/Google sign-in so Bots can verify it is you. The trade itself still works.")
@@ -3450,18 +3527,525 @@ function openTradeConfirm(plan,opts){
   prepareTradeExec(plan).then(exec=>{
     if(!$("tradeQuoteRows")) return; /* sheet closed meanwhile */
     tradeExec=exec;
+    const btn=$("executeTradeBtn");
+    if(exec.insufficient){
+      const from=exec.from;
+      const heldUsdText=exec.heldUsd>=0.01?"$"+exec.heldUsd.toFixed(2):fmtUsd(exec.heldUsd);
+      let msg;
+      if(!(exec.held>0)){
+        msg=(plan.side==="short"&&exec.token.symbol!=="SOL")
+          ? "You hold 0 "+from.symbol+", so there is nothing to sell. Spot short here means selling a token you hold — Tokay cannot borrow or open a leveraged short yet. Nothing was placed."
+          : "Need "+fmtUsd(exec.needUsd)+" "+from.symbol+", you hold $0.00 "+from.symbol+"."
+            +(plan.side==="long"&&exec.token.symbol==="SOL"?" Buying more SOL spot needs USDC — your SOL is already your long SOL exposure.":"")
+            +" Add funds or swap into "+from.symbol+" first — nothing was placed.";
+      }else{
+        msg="Need "+fmtUsd(exec.needUsd)+" "+from.symbol+", you hold "+heldUsdText+" "+from.symbol
+          +" ("+fmtHoldingAmt(from.symbol,exec.held)+" "+from.symbol+")."
+          +(exec.reserveUsd>0?" Tokay keeps about "+fmtUsd(exec.reserveUsd)+" of SOL aside for network fees and account rent, so the most you can use here is "+fmtUsd(exec.maxUsd)+".":"")
+          +" Nothing was placed yet.";
+      }
+      $("tradeQuoteRows").innerHTML='<div class="warnbox"><b>Not enough '+esc(from.symbol)+'.</b> '+esc(msg)+'</div>'
+        +(exec.maxUsd>=0.01
+          ? '<button class="btn block" onclick="useMaxTradeMargin()">Use max '+fmtUsd(exec.maxUsd)+'</button>'
+          : (exec.held>0?'<div class="hint">After keeping SOL aside for fees there is not enough left for a trade. Add a little more '+esc(from.symbol)+' first.</div>':""));
+      if(btn) btn.disabled=true;
+      return;
+    }
     $("tradeQuoteRows").innerHTML=
       kv(plan.side==="long"?"You buy with":"You sell",formatUnits(exec.atomicIn,exec.from.decimals)+" "+exec.from.symbol+" (≈ "+fmtUsd(exec.spendUsd)+")")
       +kv("You receive (about)",exec.outLabel+" "+exec.to.symbol)
       +kv("Minimum received",exec.minLabel+" "+exec.to.symbol)
       +kv("Slippage","0.5%")+kv("Route","Jupiter best route")+kv("Network fee","Paid in SOL")
       +(exec.capped?'<div class="guardbox">Capped to '+fmtUsd(exec.spendUsd)+' — that is what your '+exec.from.symbol+' balance covers after keeping SOL aside for fees.</div>':"");
-    const btn=$("executeTradeBtn"); if(btn) btn.disabled=false;
+    if(btn) btn.disabled=false;
   }).catch(e=>{
     if(!$("tradeQuoteRows")) return;
     $("tradeQuoteRows").innerHTML='<div class="guardbox">'+esc(friendlyTxError(e))+'</div>';
     const btn=$("executeTradeBtn"); if(btn) btn.disabled=true;
   });
+}
+/* One-tap fix for insufficient funding: shrink the margin to what the
+   funding token actually covers (floored to cents, SOL fee reserve
+   already kept aside), keep the Publish + Automatic TP/SL switch
+   states, then requote so Confirm enables. */
+function useMaxTradeMargin(){
+  if(!tradeExec||!tradeExec.insufficient||!(tradeExec.maxUsd>=0.01)) return;
+  const plan=tradeExec.plan;
+  const publishEl=$("tradePublishSwitch"), autoEl=$("tradeAutoTpSlSwitch");
+  const publish=!!(publishEl&&publishEl.classList.contains("on"));
+  const autoTpSl=autoEl?autoEl.classList.contains("on"):true;
+  plan.margin=tradeExec.maxUsd;
+  plan.notional=plan.margin*(plan.lev||1);
+  plan.riskAmount=plan.notional*(plan.slPct/100);
+  plan.maxGain=plan.notional*(plan.tpPct/100);
+  if(balance>0) plan.riskPct=Math.round((plan.riskAmount/balance*100)*100)/100;
+  lastChatPlan=plan;
+  openTradeConfirm(plan,{publish:publish,autoTpSl:autoTpSl});
+}
+
+/* ---------- Automatic TP/SL ----------
+   Two modes, stored per wallet in localStorage:
+   - "jupiter-oco": Jupiter Trigger V2 OCO order. Eligible only when
+     spend >= $10 and CONFIG.JUPITER_API_KEY is set. Auth is a signed
+     message challenge -> JWT; the vault must already be onboarded on
+     jup.ag (GET /vault 404 = not onboarded, there is no programmatic
+     register). The deposit transaction is signed and handed to Jupiter
+     in the order request — Tokay never broadcasts it itself.
+   - "watcher": Tokay checks the CoinGecko price every 30s while the
+     app is open (and on focus) and sells via Jupiter when TP/SL hits.
+     Signing may prompt. Any V2 failure falls back to the watcher and
+     the success sheet says why.
+   Orders expire after 30 days. A watcher order is marked "executing"
+   in storage before selling so it can never sell twice. */
+const TPSL_EXPIRY_MS=30*24*60*60*1000;
+let tpslChecking=false, tpslCancelling={}, jupTriggerAuthCache=null;
+function tpslStoreKey(){ return "tpslOrders:"+(wallet?wallet.address:""); }
+function loadTpSlOrders(){
+  if(!wallet) return [];
+  const a=store.get(tpslStoreKey(),[]);
+  return Array.isArray(a)?a:[];
+}
+function saveTpSlOrders(a){ if(wallet) store.set(tpslStoreKey(),a.slice(-50)); }
+function activeTpSlOrders(){
+  return loadTpSlOrders().filter(o=>o&&(o.status==="watching"||o.status==="active"||o.status==="executing"));
+}
+function upsertTpSlOrder(order){
+  const a=loadTpSlOrders(), i=a.findIndex(o=>o.id===order.id);
+  if(i>=0) a[i]=order; else a.push(order);
+  saveTpSlOrders(a); return order;
+}
+function updateTpSlOrder(id,patch){
+  const a=loadTpSlOrders(), o=a.find(x=>x.id===id);
+  if(!o) return null;
+  Object.assign(o,patch); saveTpSlOrders(a); return o;
+}
+function sigToBase58(sig){
+  if(!sig) throw new Error("Your wallet did not return a signature. Nothing was sent.");
+  if(typeof sig==="string") return sig;
+  if(sig.signature) return sigToBase58(sig.signature);
+  const bytes=sig instanceof Uint8Array?sig
+    :(Array.isArray(sig)?new Uint8Array(sig):(sig.data?new Uint8Array(sig.data):null));
+  if(!bytes||!bytes.length) throw new Error("Your wallet returned an unreadable signature. Nothing was sent.");
+  return base58(bytes);
+}
+/* Sign a plain message (Jupiter Trigger auth challenge) with whichever
+   wallet path is active. Returns the base58 signature. */
+async function signMessageBase58(message){
+  const bytes=new TextEncoder().encode(String(message));
+  const kind=wallet&&wallet.kind;
+  if(kind==="imported"){
+    if(!importedSecretKey)
+      throw new Error("Your imported key is only kept for this session. Import your wallet again to sign.");
+    const web3=await loadSolana();
+    if(web3.Keypair.fromSecretKey(importedSecretKey).publicKey.toBase58()!==wallet.address)
+      throw new Error("The imported key does not match this wallet address.");
+    let nacl=null;
+    try{ const m=await import("https://esm.sh/tweetnacl@1.0.3"); nacl=m.default||m; }catch(e){}
+    if(!nacl||!nacl.sign||typeof nacl.sign.detached!=="function")
+      throw new Error("Could not load the message-signing library for your imported wallet, so Jupiter OCO auth cannot run.");
+    return base58(nacl.sign.detached(bytes,importedSecretKey));
+  }
+  if(kind==="connected"){
+    const provider=connectedProvider();
+    if(!provider) throw new Error("No Solana wallet found in this browser. Open Tokay Agent in Phantom or Solflare, or import your wallet.");
+    let addr=provider.publicKey&&provider.publicKey.toString();
+    if(addr!==wallet.address&&typeof provider.connect==="function"){
+      const resp=await provider.connect();
+      addr=(resp&&resp.publicKey&&resp.publicKey.toString())||(provider.publicKey&&provider.publicKey.toString());
+    }
+    if(addr!==wallet.address)
+      throw new Error("The connected wallet ("+shortAddr(addr||"")+") is not this Tokay wallet ("+shortAddr(wallet.address)+"). Switch accounts in your wallet app and try again.");
+    if(typeof provider.signMessage!=="function")
+      throw new Error("This connected wallet cannot sign messages here, so Jupiter OCO auth cannot run.");
+    return sigToBase58(await provider.signMessage(bytes));
+  }
+  /* Email / Google sign-in: Privy embedded wallet. */
+  const provider=await privySolanaProvider();
+  const res=await provider.request({method:"signMessage",params:{message:bytes}});
+  return sigToBase58(res);
+}
+async function jupiterTriggerFetch(path,opts){
+  opts=opts||{};
+  if(!CONFIG.JUPITER_API_KEY)
+    throw new Error("no Jupiter API key is configured in Tokay, so Jupiter OCO orders cannot be placed");
+  const headers={"x-api-key":CONFIG.JUPITER_API_KEY,accept:"application/json"};
+  if(opts.token) headers.Authorization="Bearer "+opts.token;
+  if(opts.body!=null) headers["Content-Type"]="application/json";
+  const r=await fetch((CONFIG.JUPITER_TRIGGER_BASE||"https://api.jup.ag/trigger/v2")+path,
+    {method:opts.method||"GET",headers:headers,
+     body:opts.body!=null?JSON.stringify(opts.body):undefined});
+  const data=await r.json().catch(()=>null);
+  if(!r.ok){
+    const e=new Error((data&&(data.error||data.message||data.detail))||("Jupiter Trigger returned "+r.status));
+    e.status=r.status; throw e;
+  }
+  return data||{};
+}
+async function jupiterTriggerAuth(force){
+  if(!force&&jupTriggerAuthCache&&jupTriggerAuthCache.wallet===wallet.address
+     &&Date.now()-jupTriggerAuthCache.at<10*60*1000)
+    return jupTriggerAuthCache.token;
+  const ch=await jupiterTriggerFetch("/auth/challenge",
+    {method:"POST",body:{walletPubkey:wallet.address,type:"message"}});
+  const message=ch.challenge||ch.message||(ch.data&&(ch.data.challenge||ch.data.message));
+  if(!message) throw new Error("Jupiter did not return a sign-in challenge.");
+  const signature=await signMessageBase58(message);
+  const v=await jupiterTriggerFetch("/auth/verify",
+    {method:"POST",body:{type:"message",walletPubkey:wallet.address,signature:signature}});
+  const token=v.token||v.accessToken||v.jwt||(v.data&&(v.data.token||v.data.accessToken));
+  if(!token) throw new Error("Jupiter did not return an auth token.");
+  jupTriggerAuthCache={wallet:wallet.address,token:token,at:Date.now()};
+  return token;
+}
+async function jupiterTriggerAuthed(path,opts){
+  opts=opts||{};
+  let token=await jupiterTriggerAuth(false);
+  try{
+    return await jupiterTriggerFetch(path,Object.assign({},opts,{token:token}));
+  }catch(e){
+    if(e&&e.status===401){
+      jupTriggerAuthCache=null;
+      token=await jupiterTriggerAuth(true);
+      return jupiterTriggerFetch(path,Object.assign({},opts,{token:token}));
+    }
+    throw e;
+  }
+}
+/* Sign a Jupiter-built transaction and return base64 signed bytes
+   WITHOUT broadcasting. Refuses up front when a connected wallet only
+   offers sign-and-send, which would broadcast the deposit/cancel. */
+async function signTxBase64NoBroadcast(txB64){
+  if(wallet&&wallet.kind==="connected"){
+    const provider=connectedProvider();
+    if(provider&&typeof provider.signTransaction!=="function"
+       &&typeof provider.signAndSendTransaction==="function")
+      throw new Error("your connected wallet only offers sign-and-send here, so Tokay cannot sign Jupiter's transaction without broadcasting it");
+  }
+  const web3=await loadSolana();
+  const bytes=base64ToBytes(txB64);
+  let tx,isVersioned=true;
+  try{
+    tx=web3.VersionedTransaction.deserialize(bytes);
+    if(tx.message&&tx.message.version==="legacy"){ tx=web3.Transaction.from(bytes); isVersioned=false; }
+  }catch(e){ tx=web3.Transaction.from(bytes); isVersioned=false; }
+  const signed=await signBuiltTransaction(web3,tx,isVersioned);
+  if(!signed||!signed.signedBytes)
+    throw new Error("your wallet did not return signed bytes, so nothing was handed to Jupiter");
+  return bytesToBase64(signed.signedBytes instanceof Uint8Array
+    ? signed.signedBytes : new Uint8Array(signed.signedBytes));
+}
+async function placeJupiterOco(order){
+  try{
+    await jupiterTriggerAuthed("/vault",{method:"GET"});
+  }catch(e){
+    if(e&&e.status===404)
+      throw new Error("your Jupiter vault is not set up yet — onboard once on jup.ag, then Tokay can place OCO orders");
+    throw e;
+  }
+  const dep=await jupiterTriggerAuthed("/deposit/craft",{method:"POST",body:{
+    inputMint:order.mint,outputMint:order.exitMint,
+    userAddress:wallet.address,amount:String(order.amountAtomic)}});
+  const depTx=dep.transaction||(dep.data&&dep.data.transaction);
+  const depReq=dep.requestId||(dep.data&&dep.data.requestId);
+  if(!depTx||!depReq) throw new Error("Jupiter did not return a deposit transaction.");
+  /* Sign the deposit only — Jupiter broadcasts it as part of placing
+     the order. Tokay never sends it itself. */
+  const depositSignedTx=await signTxBase64NoBroadcast(depTx);
+  const placed=await jupiterTriggerAuthed("/orders/price",{method:"POST",body:{
+    orderType:"oco",depositRequestId:depReq,depositSignedTx:depositSignedTx,
+    userPubkey:wallet.address,inputMint:order.mint,
+    inputAmount:String(order.amountAtomic),outputMint:order.exitMint,
+    triggerMint:order.mint,tpPriceUsd:order.tpPrice,slPriceUsd:order.slPrice,
+    expiresAt:order.expiresAt,slSlippageBps:2000}});
+  const jid=placed.id||placed.orderId||(placed.order&&placed.order.id)
+    ||(placed.data&&(placed.data.id||placed.data.orderId))||null;
+  return {jupiterOrderId:jid};
+}
+function watcherTpSlText(order,lead){
+  return lead+"Tokay watcher checks the CoinGecko price every 30 seconds while the app is open "
+    +"and sells via Jupiter if take-profit "+fmtPrice(order.tpPrice)+" or stop-loss "
+    +fmtPrice(order.slPrice)+" hits. Signing may prompt. Keep the app open — if it is closed, "
+    +"nothing sells. You can cancel anytime in Wallet.";
+}
+/* Create TP/SL after a confirmed long spot buy. Tries Jupiter OCO when
+   eligible; any failure falls back to the watcher with the reason kept
+   for the success sheet. Throws only if no order could be created. */
+async function createTpSlAfterBuy(exec,res,entryPrice){
+  const plan=exec.plan;
+  const amountAtomic=String(res.outAtomic||(res.quote&&res.quote.outAmount)||"");
+  if(!amountAtomic||!(BigInt(amountAtomic)>0n))
+    throw new Error("Tokay could not read how much "+exec.to.symbol+" you received, so no TP/SL order was created.");
+  if(!(plan.tpPrice>0)||!(plan.slPrice>0)||!(plan.tpPrice>plan.slPrice))
+    throw new Error("The TP/SL prices on this plan are not valid, so no TP/SL order was created.");
+  const existing=loadTpSlOrders().find(o=>o.sourceSignature===res.signature
+    &&(o.status==="watching"||o.status==="active"));
+  if(existing)
+    return {mode:existing.mode,order:existing,
+      text:existing.mode==="jupiter-oco"
+        ? "Jupiter OCO TP/SL already placed for this trade (TP "+fmtPrice(existing.tpPrice)+", SL "+fmtPrice(existing.slPrice)+")."
+        : watcherTpSlText(existing,"Tokay watcher TP/SL is already active for this trade. ")};
+  const order={id:"tpsl"+Date.now().toString(36)+Math.random().toString(36).slice(2,8),
+    wallet:wallet.address,token:exec.to.symbol,tokenId:exec.to.id||"",
+    mint:exec.to.mint,decimals:exec.to.decimals,amountAtomic:amountAtomic,
+    exitSymbol:exec.from.symbol,exitMint:exec.from.mint,exitDecimals:exec.from.decimals,
+    tpPrice:plan.tpPrice,slPrice:plan.slPrice,entry:entryPrice||plan.entry,
+    createdAt:Date.now(),expiresAt:Date.now()+TPSL_EXPIRY_MS,
+    status:"watching",mode:"watcher",sourceSignature:res.signature};
+  const eligible=exec.spendUsd>=10&&!!CONFIG.JUPITER_API_KEY;
+  if(eligible){
+    try{
+      const placed=await placeJupiterOco(order);
+      order.mode="jupiter-oco"; order.status="active";
+      order.jupiterOrderId=placed.jupiterOrderId;
+      upsertTpSlOrder(order);
+      return {mode:order.mode,order:order,
+        text:"Jupiter OCO TP/SL placed: take-profit "+fmtPrice(order.tpPrice)
+          +", stop-loss "+fmtPrice(order.slPrice)
+          +". Jupiter holds the exit amount in its vault until one side fills or you cancel in Wallet. "
+          +"Jupiter Trigger is beta, $10 minimum, 0.1% fee."};
+    }catch(e){
+      const why=friendlyTxError(e);
+      order.v2Error=why;
+      upsertTpSlOrder(order);
+      return {mode:"watcher",order:order,
+        text:watcherTpSlText(order,"Jupiter OCO could not be placed ("+why+"), so the watcher is active instead. ")};
+    }
+  }
+  upsertTpSlOrder(order);
+  const reason=exec.spendUsd<10
+    ? "this trade is under Jupiter's $10 OCO minimum"
+    : "no Jupiter API key is configured in Tokay yet";
+  return {mode:"watcher",order:order,
+    text:watcherTpSlText(order,"Watcher TP/SL active ("+reason+"). ")};
+}
+async function tpslPrice(order){
+  const known=TOKENS.find(t=>t.symbol===order.token&&t.mint===order.mint);
+  if(known){
+    /* Only trigger on a fresh CoinGecko price: if markets have not
+       refreshed recently (rate limit / offline), skip this round
+       instead of selling on a stale number. */
+    const cache=store.get("marketCache",null);
+    if(cache&&Date.now()-cache.ts<120000) return assetPrice(known.symbol);
+  }
+  if(order.tokenId){
+    try{
+      const j=await cg("/simple/price?ids="+encodeURIComponent(order.tokenId)+"&vs_currencies=usd");
+      const px=j&&j[order.tokenId]&&j[order.tokenId].usd;
+      if(px!=null&&isFinite(px)) return Number(px);
+    }catch(e){ /* no fresh price this round */ }
+  }
+  return null;
+}
+async function executeWatcherTpSl(order,price,reason){
+  await refreshWalletBalances(true);
+  let held=Number(holdings[order.token])||0;
+  const unk=(unknownHoldings||[]).find(u=>u.mint===order.mint);
+  if(unk) held=Math.max(held,Number(unk.amount)||0);
+  if(!(held>0)){
+    updateTpSlOrder(order.id,{lastPrice:price,lastCheckedAt:Date.now(),
+      lastError:"No "+order.token+" balance found to sell. Still watching — cancel in Wallet if you already sold.",
+      nextRetryAt:Date.now()+5*60*1000});
+    toast("TP/SL hit for "+order.token+", but no "+order.token+" balance was found to sell.",7000);
+    if(currentPage==="wallet") softRerender();
+    return;
+  }
+  /* Cap the sell to what is actually held (the user may have sold
+     some manually); keep a SOL fee reserve when exiting SOL itself. */
+  let amountAtomic=BigInt(order.amountAtomic);
+  let heldAtomic=BigInt(Math.floor(held*Math.pow(10,order.decimals)));
+  if(order.token==="SOL") heldAtomic=heldAtomic>4500000n?heldAtomic-4500000n:0n;
+  if(heldAtomic<amountAtomic) amountAtomic=heldAtomic;
+  if(!(amountAtomic>0n)){
+    updateTpSlOrder(order.id,{lastPrice:price,lastCheckedAt:Date.now(),
+      lastError:"Balance left after keeping SOL aside for fees is too small to sell.",
+      nextRetryAt:Date.now()+5*60*1000});
+    if(currentPage==="wallet") softRerender();
+    return;
+  }
+  /* Claim the order in storage before selling: this is the guard
+     against ever selling twice, even across polls or reloads. */
+  if(!updateTpSlOrder(order.id,{status:"executing",executingAt:Date.now(),
+       triggerPrice:price,triggerReason:reason,lastPrice:price,lastCheckedAt:Date.now()}))
+    return;
+  txInFlight=true;
+  try{
+    toast("TP/SL "+reason+" hit for "+order.token+" at "+fmtPrice(price)
+      +". Selling via Jupiter — signing may prompt.",7000);
+    const from={symbol:order.token,mint:order.mint,decimals:order.decimals,id:order.tokenId||""};
+    const to={symbol:order.exitSymbol,mint:order.exitMint,decimals:order.exitDecimals};
+    const res=await executeJupiterSwap(from,to,amountAtomic,
+      {onStatus:text=>toast(text,4000)});
+    updateTpSlOrder(order.id,{status:"filled",filledAt:Date.now(),fillPrice:price,
+      fillReason:reason,signature:res.signature,
+      filledAmountAtomic:amountAtomic.toString(),lastError:""});
+    recordConfirmedActivity({kind:"trade",
+      title:"TP/SL "+reason+" · sold "+order.token,
+      amt:"+"+res.outLabel+" "+order.exitSymbol,
+      cls:reason==="take-profit"?"green":"red",sig:res.signature});
+    toast("TP/SL "+reason+" filled: sold "+formatUnits(amountAtomic,order.decimals)
+      +" "+order.token+" for about "+res.outLabel+" "+order.exitSymbol+".",9000);
+    if(currentPage==="chat"){
+      addAgent("TP/SL <b>"+esc(reason)+"</b> hit for <b>"+esc(order.token)+"</b> at "
+        +fmtPrice(price)+". I sold "+formatUnits(amountAtomic,order.decimals)+" "
+        +esc(order.token)+" for about "+esc(res.outLabel)+" "+esc(order.exitSymbol)
+        +' via Jupiter. <a href="https://solscan.io/tx/'+res.signature
+        +'" target="_blank" rel="noopener">View transaction ↗</a>');
+      syncChatHtml();
+    }
+    refreshAfterTx();
+  }catch(e){
+    if(e&&e.signature&&(e.unconfirmed||e.expired)){
+      updateTpSlOrder(order.id,{status:"filled",filledAt:Date.now(),fillPrice:price,
+        fillReason:reason,signature:e.signature,
+        lastError:"Sell broadcast but confirmation is slow — check the transaction before selling again."});
+      toast("TP/SL sell broadcast but confirmation is slow. Check the transaction before selling again.",9000);
+    }else{
+      const msg=friendlyTxError(e);
+      updateTpSlOrder(order.id,{status:"watching",lastError:msg,
+        nextRetryAt:Date.now()+5*60*1000});
+      toast("TP/SL "+reason+" hit for "+order.token+", but the sell did not go through: "
+        +msg+" Tokay will retry in about 5 minutes while the app stays open.",9000);
+      if(currentPage==="chat"){
+        addAgent("TP/SL "+esc(reason)+" hit for <b>"+esc(order.token)
+          +"</b>, but the sell did not go through: "+esc(msg)
+          +" I will retry in about 5 minutes while the app stays open.");
+        syncChatHtml();
+      }
+    }
+  }finally{
+    txInFlight=false;
+    if(currentPage==="wallet") softRerender();
+  }
+}
+/* Watcher poll: every 30s while the app is open, plus on focus. Also
+   expires orders after 30 days and, when a Jupiter auth token is
+   already cached (never prompts just to check), marks OCO orders that
+   Jupiter no longer lists as active as closed. */
+async function checkTpSlOrders(){
+  if(tpslChecking||!wallet||!user) return;
+  const now=Date.now();
+  let changed=false;
+  const orders=loadTpSlOrders();
+  orders.forEach(o=>{
+    if((o.status==="watching"||o.status==="active")&&o.expiresAt&&now>o.expiresAt){
+      o.status="expired"; changed=true;
+    }
+  });
+  if(changed){ saveTpSlOrders(orders); if(currentPage==="wallet") softRerender(); }
+  const watchers=orders.filter(o=>o.mode==="watcher"&&o.status==="watching");
+  const v2=orders.filter(o=>o.mode==="jupiter-oco"&&o.status==="active");
+  if(!watchers.length&&!v2.length) return;
+  tpslChecking=true;
+  try{
+    if(v2.length&&CONFIG.JUPITER_API_KEY&&jupTriggerAuthCache
+       &&jupTriggerAuthCache.wallet===wallet.address){
+      try{
+        const hist=await jupiterTriggerAuthed("/orders/history?state=active",{method:"GET"});
+        const rows=Array.isArray(hist)?hist:(hist.orders||hist.data||hist.results||null);
+        if(Array.isArray(rows)){
+          const ids=rows.map(r=>String((r&&(r.id||r.orderId))||"")).filter(Boolean);
+          if(rows.length===0||ids.length){
+            let closedAny=false;
+            v2.forEach(o=>{
+              if(o.jupiterOrderId&&!ids.includes(String(o.jupiterOrderId))){
+                updateTpSlOrder(o.id,{status:"closed",closedAt:Date.now()});
+                closedAny=true;
+              }
+            });
+            if(closedAny&&currentPage==="wallet") softRerender();
+          }
+        }
+      }catch(e){ /* stored order stays listed; cancel still works */ }
+    }
+    if(!watchers.length) return;
+    await refreshMarkets();
+    for(const stub of watchers){
+      const order=loadTpSlOrders().find(o=>o.id===stub.id);
+      if(!order||order.status!=="watching") continue;
+      if(order.nextRetryAt&&Date.now()<order.nextRetryAt) continue;
+      if(txInFlight) break; /* another transaction is signing; retry next poll */
+      const price=await tpslPrice(order);
+      if(price==null||!isFinite(price)) continue;
+      updateTpSlOrder(order.id,{lastPrice:price,lastCheckedAt:Date.now()});
+      const hitTp=price>=order.tpPrice, hitSl=price<=order.slPrice;
+      if(!hitTp&&!hitSl) continue;
+      await executeWatcherTpSl(order,price,hitTp?"take-profit":"stop-loss");
+    }
+    if(currentPage==="wallet") softRerender();
+  }finally{ tpslChecking=false; }
+}
+async function cancelTpSlOrder(id){
+  const order=loadTpSlOrders().find(o=>o.id===id);
+  if(!order) return;
+  if(order.status==="executing"){
+    toast("This TP/SL sell is already in progress. Wait for it to finish.");
+    return;
+  }
+  if(tpslCancelling[id]) return;
+  if(order.mode!=="jupiter-oco"){
+    saveTpSlOrders(loadTpSlOrders().filter(o=>o.id!==id));
+    toast("Automatic TP/SL cancelled for "+order.token+". Your "+order.token+" stays in your wallet.");
+    if(currentPage==="wallet") softRerender();
+    return;
+  }
+  if(!order.jupiterOrderId){
+    toast("Tokay does not have the Jupiter order ID for this TP/SL, so it cannot cancel it here. Cancel it on jup.ag.",8000);
+    return;
+  }
+  tpslCancelling[id]=true;
+  if(currentPage==="wallet") softRerender();
+  try{
+    toast("Cancelling Jupiter OCO TP/SL for "+order.token+" — signing may prompt.",6000);
+    const first=await jupiterTriggerAuthed(
+      "/orders/price/cancel/"+encodeURIComponent(order.jupiterOrderId),
+      {method:"POST",body:{}});
+    const txB64=first.transaction||(first.data&&first.data.transaction);
+    const reqId=first.requestId||(first.data&&first.data.requestId);
+    if(!txB64||!reqId) throw new Error("Jupiter did not return a cancel transaction.");
+    const signedTransaction=await signTxBase64NoBroadcast(txB64);
+    await jupiterTriggerAuthed(
+      "/orders/price/confirm-cancel/"+encodeURIComponent(order.jupiterOrderId),
+      {method:"POST",body:{signedTransaction:signedTransaction,cancelRequestId:reqId}});
+    saveTpSlOrders(loadTpSlOrders().filter(o=>o.id!==id));
+    toast("Jupiter OCO TP/SL cancelled for "+order.token+".",7000);
+    refreshAfterTx();
+  }catch(e){
+    toast("Could not cancel Jupiter OCO TP/SL: "+friendlyTxError(e),8000);
+  }finally{
+    delete tpslCancelling[id];
+    if(currentPage==="wallet") softRerender();
+  }
+}
+function tpslPanelHtml(){
+  const orders=activeTpSlOrders();
+  const rows=orders.length?orders.map(o=>{
+    let amt="?";
+    try{ amt=formatUnits(BigInt(o.amountAtomic),o.decimals); }catch(e){}
+    const mode=o.mode==="jupiter-oco"
+      ? "Jupiter OCO (beta)"
+      : "Tokay watcher · checks CoinGecko every 30s while app is open";
+    const status=o.status==="executing"?"Selling now…"
+      :(o.mode==="jupiter-oco"?"Active on Jupiter":"Watching");
+    return '<div class="actrow"><div class="aic">'+I.shield+'</div><div><b>'
+      +esc(amt)+' '+esc(o.token)+' → '+esc(o.exitSymbol)+'</b><span>TP '
+      +fmtPrice(o.tpPrice)+' · SL '+fmtPrice(o.slPrice)+' · entry '+fmtPrice(o.entry)
+      +'<br>'+esc(mode)+' · '+esc(status)
+      +(o.lastPrice!=null&&o.mode!=="jupiter-oco"?' · last price '+fmtPrice(o.lastPrice):"")
+      +' · expires '+new Date(o.expiresAt).toLocaleDateString()
+      +(o.lastError?'<br><span class="red">'+esc(o.lastError)+'</span>':"")
+      +'</span></div><div class="val"><button class="btn ghost" style="padding:9px 14px" '
+      +(tpslCancelling[o.id]?"disabled":"")
+      +' onclick="cancelTpSlOrder(\''+esc(o.id)+'\')">'
+      +(tpslCancelling[o.id]?"Cancelling…":"Cancel")+'</button></div></div>';
+  }).join("")
+  : '<div class="hint" style="padding:10px 0;font-size:15px">No automatic TP/SL orders yet. '
+    +'Turn on <b>Automatic TP/SL orders</b> on a long spot trade and Tokay will place TP + SL '
+    +'exit orders after you buy.</div>';
+  return '<div class="panel" style="margin-top:14px"><h2>Automatic TP/SL</h2>'
+    +'<div class="hint">Jupiter OCO when eligible ($10+ trade, Jupiter API key set, vault set up '
+    +'on jup.ag; beta, 0.1% fee). Otherwise Tokay watcher checks CoinGecko every 30 seconds '
+    +'while the app is open and sells via Jupiter — signing may prompt. If the app is closed, '
+    +'watcher orders do not sell.</div>'+rows+'</div>';
 }
 async function publishTradeToBots(plan,entryPrice,signature){
   if(!sbConfigured()) throw new Error("Bots publishing is not configured.");
@@ -3488,6 +4072,8 @@ async function executeTradeConfirm(){
   const exec=tradeExec, plan=exec.plan;
   const publishEl=$("tradePublishSwitch");
   const publish=!!(publishEl&&publishEl.classList.contains("on"));
+  const autoEl=$("tradeAutoTpSlSwitch");
+  const autoTpSl=plan.side==="long"&&!!(autoEl&&autoEl.classList.contains("on"));
   txInFlight=true;
   try{
     const res=await executeJupiterSwap(exec.from,exec.to,exec.atomicIn,{
@@ -3500,27 +4086,50 @@ async function executeTradeConfirm(){
       title:(plan.side==="long"?"Long ":"Short ")+plan.token+" spot · "+fmtUsd(exec.spendUsd),
       amt:"+"+res.outLabel+" "+exec.to.symbol,cls:"green",sig:res.signature});
     refreshAfterTx();
-    let extra="";
+    /* Automatic TP/SL first (price can move), then Bots publishing. */
+    let tpSlText="", tpSlHtml="";
+    if(plan.side!=="long"){
+      tpSlText="No automatic TP/SL orders were created — a spot sell leaves no position to exit.";
+      tpSlHtml='<div class="guardbox">'+esc(tpSlText)+'</div>';
+    }else if(!autoTpSl){
+      tpSlText="Automatic TP/SL was off, so no exit orders were placed.";
+      tpSlHtml='<div class="guardbox">'+esc(tpSlText)+'</div>';
+    }else{
+      setTxPending("executeTradeBtn","tradeStatus",
+        "Trade confirmed. Placing automatic TP/SL orders — signing may prompt…");
+      try{
+        const placed=await createTpSlAfterBuy(exec,res,entryPrice);
+        tpSlText=placed.text;
+        tpSlHtml='<div class="guardbox"><b>Automatic TP/SL:</b> '+esc(tpSlText)+'</div>'
+          +'<button class="btn block" onclick="closeModal();goPage(\'wallet\')">View TP/SL in Wallet</button>';
+      }catch(e){
+        tpSlText="Automatic TP/SL could not be created: "+friendlyTxError(e)
+          +" Your position is open — watch TP "+fmtPrice(plan.tpPrice)+" / SL "
+          +fmtPrice(plan.slPrice)+" and sell manually if needed.";
+        tpSlHtml='<div class="warnbox">'+esc(tpSlText)+'</div>';
+      }
+    }
+    let extra=tpSlHtml;
     if(publish){
       setTxPending("executeTradeBtn","tradeStatus","Trade confirmed. Publishing to Bots…");
       try{
         await publishTradeToBots(plan,entryPrice,res.signature);
         publishersLoaded=false; loadPublishers(true);
-        extra='<div class="guardbox">Published on Bots under your name with onchain proof.</div>'
+        extra+= '<div class="guardbox">Published on Bots under your name with onchain proof.</div>'
           +'<button class="btn block" onclick="closeModal();goPage(\'bots\')">View on Bots</button>';
       }catch(e){
-        extra='<div class="warnbox">Trade is confirmed onchain, but publishing to Bots failed: '+esc(friendlyTxError(e))+'</div>';
+        extra+= '<div class="warnbox">Trade is confirmed onchain, but publishing to Bots failed: '+esc(friendlyTxError(e))+'</div>';
       }
     }
     showTxSuccess("Trade complete",
       (plan.side==="long"?"Long ":"Short ")+plan.token+" spot opened: "
       +formatUnits(exec.atomicIn,exec.from.decimals)+" "+exec.from.symbol+" → about "
       +res.outLabel+" "+exec.to.symbol+" via Jupiter. Entry ≈ "+fmtPrice(entryPrice)
-      +". TP/SL are your plan rules — automatic closing is not live yet.",
+      +". "+tpSlText,
       res.signature,false,extra);
     if(currentPage==="chat"){
       addAgent("Done — <b>"+(plan.side==="long"?"long":"short")+" "+esc(plan.token)+" spot</b> is open. Entry ≈ "+fmtPrice(entryPrice)
-        +", TP rule "+fmtPrice(plan.tpPrice)+", SL rule "+fmtPrice(plan.slPrice)
+        +", TP "+fmtPrice(plan.tpPrice)+", SL "+fmtPrice(plan.slPrice)+". "+esc(tpSlText)
         +(publish&&extra.includes("Published on Bots")?". It is published on Bots.":"")
         +' <a href="https://solscan.io/tx/'+res.signature+'" target="_blank" rel="noopener">View transaction ↗</a>');
       syncChatHtml();
@@ -3771,6 +4380,7 @@ function viewWallet(){
     +'<div class="addrbox" style="margin-top:10px">'+esc(wallet.address)+'</div>'
     +'<div class="btnrow"><button class="btn" onclick="copyText(\''+wallet.address+'\')">Copy address</button><button class="btn ghost" onclick="openReceive()">Show QR</button></div></div>'
     +'<div class="panel" style="margin-top:14px"><h2>Recent activity</h2>'+acts+'</div></div></div>'
+    +tpslPanelHtml()
     +walletPnlCardHtml()
     +'<div class="owocard"><div style="flex:1;min-width:230px"><h3>OwoMint checkout</h3><p>Get paid in any Solana token. Create a payment link or QR and share it anywhere.</p></div>'
     +'<button class="btn" onclick="openPaymentLink()">Create payment link</button>'
@@ -4273,6 +4883,40 @@ async function swapQuote(){
    plans both sign through here, so there is one audited signing path.
    opts: {onStatus, confirmRows, confirmTitle, confirmLabel, confirmNote}
    When confirmRows is set, the in-app confirm sheet is shown first. */
+/* Actual amount received, read from the confirmed transaction's balance
+   deltas (quote outAmount is only an estimate). Token: post-pre token
+   balance for this wallet/mint. SOL: lamport delta, i.e. net of the
+   network fee — exactly the SOL the wallet gained. Null when the RPC
+   cannot show it yet; callers fall back to the quote amount. */
+async function actualSwapOutAtomic(conn,signature,to){
+  for(let attempt=0;attempt<3;attempt++){
+    const tx=await conn.getTransaction(signature,
+      {encoding:"jsonParsed",commitment:"confirmed",maxSupportedTransactionVersion:0})
+      .catch(()=>null);
+    const meta=tx&&tx.meta;
+    if(meta&&!meta.err){
+      if(to.symbol==="SOL"){
+        const keys=(tx.transaction&&tx.transaction.message&&tx.transaction.message.accountKeys)||[];
+        const idx=keys.findIndex(k=>(k.pubkey?k.pubkey.toString():String(k))===wallet.address);
+        if(idx>=0&&meta.preBalances&&meta.postBalances){
+          const d=BigInt(meta.postBalances[idx])-BigInt(meta.preBalances[idx]);
+          if(d>0n) return d.toString();
+        }
+      }else{
+        let pre=0n,post=0n;
+        (meta.preTokenBalances||[]).forEach(b=>{
+          if(b.owner===wallet.address&&b.mint===to.mint) pre=BigInt(b.uiTokenAmount.amount); });
+        (meta.postTokenBalances||[]).forEach(b=>{
+          if(b.owner===wallet.address&&b.mint===to.mint) post=BigInt(b.uiTokenAmount.amount); });
+        const d=post-pre;
+        if(d>0n) return d.toString();
+      }
+      return null;
+    }
+    if(attempt<2) await new Promise(r=>setTimeout(r,1200));
+  }
+  return null;
+}
 async function executeJupiterSwap(from,to,atomicIn,opts){
   opts=opts||{};
   const onStatus=opts.onStatus||(()=>{});
@@ -4339,8 +4983,14 @@ async function executeJupiterSwap(from,to,atomicIn,opts){
     if(!payer||payer.toBase58()!==wallet.address)
       throw new Error("Jupiter built this swap for a different wallet, so Tokay stopped it. Nothing was sent.");
     const signature=await executeBuiltTransaction(web3,conn,tx,true,built.lastValidBlockHeight||null,onStatus);
+    let outAtomic=String(quote.outAmount);
+    try{
+      const actual=await actualSwapOutAtomic(conn,signature,to);
+      if(actual&&BigInt(actual)>0n) outAtomic=actual;
+    }catch(e){ /* quote amount stands; TP/SL caps to held balance anyway */ }
     return {signature:signature,quote:quote,outLabel:outLabel,minLabel:minLabel,
-      outAmount:Number(quote.outAmount)/Math.pow(10,to.decimals)};
+      outAtomic:outAtomic,
+      outAmount:Number(outAtomic)/Math.pow(10,to.decimals)};
   }
 }
 async function reviewSwap(){
@@ -4699,7 +5349,7 @@ async function askTradePlan(){
   addAgent("Your plan: <b>"+(plan.side==="long"?"Long":"Short")+" "+plan.token+" "+plan.lev+"x</b>, margin <b>"+fmtUsd(plan.margin)+"</b>, position "+fmtUsd(plan.notional)
     +", entry "+fmtPrice(plan.entry)+", TP "+plan.tpPct+"% ("+fmtPrice(plan.tpPrice)+"), SL "+plan.slPct+"% ("+fmtPrice(plan.slPrice)+"). "
     +"If stop-loss hits you lose about <b>"+fmtUsd(plan.riskAmount)+"</b> ("+plan.riskPct+"% of balance), inside your daily loss cap of "+fmtUsd(cappedDailyCap())+" (capped at your balance). "
-    +"Confirming opens a real spot position with your margin via Jupiter; automatic TP/SL and leveraged perps are not live yet.");
+    +"Confirming opens a real spot position with your margin via Jupiter. Automatic TP/SL is on by default on the confirm sheet (Jupiter OCO when eligible — $10+ and a Jupiter API key — otherwise a Tokay watcher while the app is open); leveraged perps are not live yet.");
 }
 function setSide(side){
   tradeState.side=side;
@@ -4969,8 +5619,12 @@ refreshMarkets();
 initPrivySession();
 setInterval(refreshMarkets,60000);
 setInterval(()=>{ if(user&&wallet&&(currentPage==="home"||currentPage==="wallet")) refreshWalletBalances(); },30000);
-window.addEventListener("focus",()=>{ if(user&&wallet) refreshWalletBalances(); });
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&user&&wallet) refreshWalletBalances(); });
+/* Automatic TP/SL watcher: check every 30s while the app is open, on
+   focus/return, and shortly after load. No-op when no orders exist. */
+setInterval(checkTpSlOrders,30000);
+setTimeout(checkTpSlOrders,4000);
+window.addEventListener("focus",()=>{ if(user&&wallet){ refreshWalletBalances(); checkTpSlOrders(); } });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&user&&wallet){ refreshWalletBalances(); checkTpSlOrders(); } });
 </script>
 </body>
 </html>
