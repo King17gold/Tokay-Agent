@@ -73,6 +73,104 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+// First alias that carries a real value (not undefined/null/"").
+// The app sends every alias of every field (see buildPublishPayload
+// in index.html) because deployed builds of this function and the
+// app drifted apart field by field: "Missing address", then side
+// must be buy/sell, then "Missing token_symbol/token_mint". Accept
+// every spelling here so no future deploy/app pair can fail that
+// way again, whichever side is older.
+function pick(body: Record<string, unknown>, keys: string[]): unknown {
+  for (const k of keys) {
+    const v = body[k];
+    if (v !== undefined && v !== null && String(v).trim() !== "") return v;
+  }
+  return undefined;
+}
+
+interface PublishFields {
+  walletAddress: string;
+  tokenSymbol: string;
+  tokenMint: string;
+  side: "long" | "short" | null;
+  leverage: number;
+  entryPrice: number | null;
+  tpPct: number | null;
+  slPct: number | null;
+  txSignature: string;
+  amountUsd: number | null;
+}
+
+function parsePublishBody(raw: Record<string, unknown>): PublishFields {
+  // Unwrap a nested trade/payload object if a build sends one;
+  // top-level fields win over nested ones.
+  const nested = [raw.trade, raw.payload].find(
+    (v) => v && typeof v === "object",
+  ) as Record<string, unknown> | undefined;
+  const body: Record<string, unknown> = { ...(nested ?? {}), ...raw };
+  const userObj = (body.user && typeof body.user === "object")
+    ? body.user as Record<string, unknown>
+    : {};
+  const walletAddress = String(
+    pick(body, ["wallet_address", "wallet", "address"]) ??
+      pick(userObj, ["wallet_address", "wallet", "address"]) ?? "",
+  ).trim();
+  // token may be a symbol string or an object {symbol, mint}.
+  const tokenObj = (body.token && typeof body.token === "object")
+    ? body.token as Record<string, unknown>
+    : {};
+  const rawSymbol = String(
+    pick(body, ["token_symbol", "symbol"]) ??
+      (typeof body.token === "string" ? body.token : undefined) ??
+      pick(tokenObj, ["symbol", "token_symbol"]) ?? "",
+  ).trim().replace(/^\$/, "");
+  let tokenMint = String(
+    pick(body, ["token_mint", "mint", "token_address", "tokenMint"]) ??
+      pick(tokenObj, ["mint", "token_mint", "token_address"]) ?? "",
+  ).trim();
+  // A build that put the mint in the token/symbol field: a 32-44
+  // char base58 value is a mint, not a symbol. Test BEFORE
+  // uppercasing — base58 is case-sensitive.
+  let tokenSymbol = rawSymbol.toUpperCase();
+  if (!tokenMint && SOLANA_ADDRESS_RE.test(rawSymbol)) {
+    tokenMint = rawSymbol;
+    tokenSymbol = "";
+  }
+  return {
+    walletAddress,
+    tokenSymbol,
+    tokenMint,
+    side: normalizeSide(pick(body, ["side", "direction"])),
+    leverage: num(pick(body, ["leverage", "lev"])) ?? 1,
+    entryPrice: num(pick(body, ["entry_price", "entry", "price"])),
+    tpPct: num(pick(body, [
+      "tp_pct",
+      "take_profit_pct",
+      "tpPct",
+      "takeProfitPct",
+    ])),
+    slPct: num(pick(body, [
+      "sl_pct",
+      "stop_loss_pct",
+      "slPct",
+      "stopLossPct",
+    ])),
+    txSignature: String(
+      pick(body, ["tx_signature", "signature", "tx_hash", "txSignature"]) ??
+        "",
+    ).trim(),
+    // Accepted for compatibility; published_trades has no amount
+    // column, so it is validated but not inserted.
+    amountUsd: num(pick(body, [
+      "amount_usd",
+      "margin_usd",
+      "amountUsd",
+      "marginUsd",
+      "margin",
+    ])),
+  };
+}
+
 async function rest(
   path: string,
   init: RequestInit = {},
@@ -126,28 +224,34 @@ Deno.serve(async (req: Request) => {
   } catch (_e) {
     return json(req, 400, { error: "Body must be JSON" });
   }
-  // Accept every address alias the app has ever sent (wallet_address is
-  // canonical; older builds/deploys used wallet/address/user.wallet and
-  // mismatches surfaced as "Missing or invalid address").
-  const userObj = (body.user && typeof body.user === "object")
-    ? body.user as Record<string, unknown> : {};
-  const walletAddress = String(
-    body.wallet_address ?? body.wallet ?? body.address ??
-      userObj.wallet_address ?? userObj.wallet ?? userObj.address ?? "",
-  ).trim();
-  const tokenSymbol = String(body.token ?? "").trim().toUpperCase();
-  const side = normalizeSide(body.side ?? body.direction);
-  const leverage = num(body.leverage) ?? 1;
-  const entryPrice = num(body.entry_price);
-  const tpPct = num(body.tp_pct);
-  const slPct = num(body.sl_pct);
-  const txSignature = String(body.tx_signature ?? "").trim();
+  // Every field under every alias (see parsePublishBody).
+  const {
+    walletAddress,
+    tokenSymbol,
+    tokenMint,
+    side,
+    leverage,
+    entryPrice,
+    tpPct,
+    slPct,
+    txSignature,
+    amountUsd,
+  } = parsePublishBody(body);
 
   if (!SOLANA_ADDRESS_RE.test(walletAddress)) {
     return json(req, 400, { error: "Missing or invalid address" });
   }
-  if (!TOKEN_RE.test(tokenSymbol)) {
+  if (!tokenSymbol && !tokenMint) {
+    return json(req, 400, { error: "Missing token_symbol/token_mint" });
+  }
+  if (tokenSymbol && !TOKEN_RE.test(tokenSymbol)) {
     return json(req, 400, { error: "Invalid token symbol" });
+  }
+  if (tokenMint && !SOLANA_ADDRESS_RE.test(tokenMint)) {
+    return json(req, 400, { error: "Invalid token_mint" });
+  }
+  if (amountUsd != null && !(amountUsd > 0)) {
+    return json(req, 400, { error: "Amount must be positive" });
   }
   if (!side) {
     return json(req, 400, { error: "Side must be long, short, buy or sell" });
@@ -223,7 +327,9 @@ Deno.serve(async (req: Request) => {
   // 5) Insert with the service role. Bots reads this publicly.
   const row = {
     wallet_address: walletAddress,
-    token: tokenSymbol,
+    // Symbol when known; a mint-only publish stores the mint so the
+    // row is still identifiable (schema has no token_mint column).
+    token: tokenSymbol || tokenMint,
     side,
     leverage,
     entry_price: entryPrice,
