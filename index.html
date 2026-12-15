@@ -276,8 +276,10 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .danger p{margin:3px 0 0;color:#7A3340;font-size:13px;font-weight:750}
 .danger .btn{margin-left:auto;background:#D92D20}
 /* Modal */
-.overlay{position:fixed;inset:0;background:rgba(11,36,25,.55);display:grid;place-items:center;padding:16px;z-index:100;overflow-y:auto}
-.modal{width:min(520px,100%);background:var(--panel2);border-radius:28px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:up .35s both;max-height:92vh;overflow-y:auto}
+.overlay{position:fixed;inset:0;background:rgba(11,36,25,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:grid;place-items:center;padding:16px;z-index:100;overflow-y:auto;animation:fadein .18s ease both}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+.modal{width:min(520px,100%);background:#FFFDF7;opacity:1;border-radius:28px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:sheetup .28s ease both;max-height:92vh;overflow-y:auto;overscroll-behavior:contain}
+@keyframes sheetup{from{transform:translateY(18px)}to{transform:none}}
 .modalhead{display:flex;gap:12px;align-items:center}.modalhead h2{margin:0;font-size:22px}.modalhead p{margin:3px 0 0;color:#5A6B60;font-weight:700;font-size:13px}
 .closebtn{margin-left:auto;width:40px;height:40px;border-radius:50%;background:var(--circle);display:grid;place-items:center;font-weight:900;border:0;flex:0 0 auto}
 .confirmoverlay{z-index:120;background:rgba(11,36,25,.62)}
@@ -295,15 +297,29 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
 .amtrow{display:flex;align-items:center;justify-content:center;gap:2px;margin-top:6px}
 .amtrow span{font-size:30px;font-weight:900;color:#5A6B60}
 .amtrow input{font-size:38px;font-weight:900;border:0;background:none;outline:none;width:170px;text-align:center;color:var(--ink)}
-.checkoutframe{width:100%;height:min(62vh,580px);border:1.5px solid var(--line);border-radius:19px;background:#fff;margin-top:12px}
+.checkoutframe{width:100%;height:min(62vh,580px);border:1.5px solid var(--line);border-radius:19px;background:#fff;margin-top:12px;display:block}
+.modal:has(.addsheet){padding:0;overflow:hidden;display:flex}
+.addsheet{display:flex;flex-direction:column;width:100%;max-height:92vh;background:#FFFDF7}
+.addhead{flex:0 0 auto;background:#FFFDF7;padding:20px 20px 8px;border-bottom:1px solid #EFE9DA;z-index:3}
+.addbody{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;padding:4px 20px 16px;background:#FFFDF7}
+.addfoot{flex:0 0 auto;background:#FFFDF7;padding:12px 20px 18px;border-top:1px solid #EFE9DA;z-index:3}
+.addfoot .btn{margin-top:8px}.addfoot .btn:first-child{margin-top:0}
+.framewrap{position:relative;margin-top:12px}
+.framewrap .checkoutframe{margin-top:0}
+.framespin{position:absolute;inset:0;display:grid;place-items:center;background:#FFFDF7;border:1.5px solid var(--line);border-radius:19px;z-index:2;text-align:center;padding:20px}
+.spinner{width:38px;height:38px;border-radius:50%;border:4px solid #DDEBE2;border-top-color:var(--green);margin:0 auto 12px;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.checkoutcard{margin-top:14px;background:#F3EFE3;border:1.5px solid var(--line);border-radius:20px;padding:18px;text-align:left}
+@media(max-width:480px){.addsheet{max-height:94dvh}.addhead{padding:18px 18px 8px}.addbody{padding:4px 18px 14px}.addfoot{padding:12px 18px calc(16px + env(safe-area-inset-bottom))}}
 .provbadge{display:inline-block;background:var(--green);color:#fff;font-size:11px;font-weight:900;border-radius:999px;padding:2px 8px;margin-left:7px;vertical-align:2px}
 .waitline{display:flex;gap:9px;align-items:center;margin-top:12px;font-weight:800;color:#3E5648;font-size:14px}
 .waitdot{width:11px;height:11px;border-radius:50%;background:var(--green);flex:0 0 auto;animation:waitpulse 1.2s ease-in-out infinite}
 @keyframes waitpulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
 .methodcard{cursor:pointer;transition:border-color .15s,transform .15s}.methodcard:active{transform:scale(.99)}
 .methodcard.sel{border-color:var(--green);background:#E6F7EE;box-shadow:0 0 0 2px rgba(0,177,79,.25)}
-.methodcard .tick{margin-left:auto;width:26px;height:26px;border-radius:50%;border:2px solid #B9CFC1;display:grid;place-items:center;font-weight:900;color:#fff;flex:0 0 auto}
-.methodcard.sel .tick{background:var(--green);border-color:var(--green)}
+.methodcard .tick{margin-left:auto;width:26px;height:26px;border-radius:50%;border:2px solid #B9CFC1;background:transparent;display:grid;place-items:center;font-weight:900;color:transparent;flex:0 0 auto}
+.methodcard:not(.sel) .tick{background:transparent;color:transparent}
+.methodcard.sel .tick{background:var(--green);border-color:var(--green);color:#fff}
 .optrow{display:flex;gap:13px;align-items:center;background:#F3EFE3;border:1.5px solid var(--line);border-radius:19px;padding:15px;margin-top:11px;width:100%;text-align:left;color:var(--ink)}
 .optrow b{display:block}.optrow span{color:#5A6B60;font-size:12px;font-weight:750;line-height:1.45}
 .oic{width:50px;height:50px;border-radius:50%;background:var(--circle);display:grid;place-items:center;flex:0 0 auto}
@@ -402,6 +418,10 @@ const CONFIG = {
   // open-in-new-tab + copy-address fallback. Card numbers are only ever
   // entered on the provider's secure checkout — never in Tokay.
   TRANSAK_API_KEY: "",
+  // Set true only after supabase/functions/transak-session is deployed
+  // with TRANSAK_API_KEY/TRANSAK_API_SECRET secrets. Until then Step 3
+  // shows a clean checkout card instead of a broken provider iframe.
+  TRANSAK_SESSION_ENABLED: false,
   RAMP_API_KEY: "",
   MOONPAY_API_KEY: "",
   SOLANA_RPC: "https://api.mainnet-beta.solana.com",
@@ -1770,7 +1790,7 @@ function renderDynamic(){
 }
 /* ---------- Modal ---------- */
 function openModal(html){ $("modalRoot").innerHTML='<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="modal">'+html+'</div></div>'; }
-function closeModal(){ resolveConfirmTx(false); stopScan(); stopAddPoll(); $("modalRoot").innerHTML=""; }
+function closeModal(){ resolveConfirmTx(false); stopScan(); stopAddPoll(); if(typeof checkoutFrameTimer!=="undefined") clearTimeout(checkoutFrameTimer); $("modalRoot").innerHTML=""; }
 /* In-app confirm dialog (replaces native confirm): promise-based, stacks
    over the open Send/Swap sheet so Cancel returns to the form as-is. */
 let confirmResolver=null;
@@ -2388,17 +2408,22 @@ const ONRAMP_PROVIDERS=[
 function onrampProvider(){ return ONRAMP_PROVIDERS.find(p=>p.id===addProvider)||ONRAMP_PROVIDERS[0]; }
 function addEstSol(){ const sol=tokenBy("SOL"); return sol.price?(addAmount/sol.price):null; }
 function addStepsHtml(step){ return '<div class="addsteps">'+[1,2,3].map(i=>'<i class="'+(i<=step?"on":"")+'"></i>').join("")+'</div><div class="small" style="text-align:left;margin-top:6px">Step '+step+' of 3</div>'; }
+function addSheetHtml(step,title,sub,body,foot){
+  return '<div class="addsheet"><div class="addhead">'+modalHead(title,sub)+addStepsHtml(step)+'</div>'
+    +'<div class="addbody">'+body+'</div>'
+    +(foot?'<div class="addfoot">'+foot+'</div>':"")+'</div>';
+}
 function openAddFunds(){ stopAddPoll(); addAmount=10; addMethod="card"; addProvider="transak"; addStep1(); }
 function addStep1(){
   stopAddPoll();
   const est=addEstSol();
-  openModal(modalHead("Add funds","Get money into your Tokay Agent wallet")+addStepsHtml(1)
-    +'<div class="amtbox"><small>HOW MUCH DO YOU WANT TO ADD?</small>'
+  openModal(addSheetHtml(1,"Add funds","Get money into your Tokay Agent wallet",
+    '<div class="amtbox"><small>HOW MUCH DO YOU WANT TO ADD?</small>'
     +'<div class="amtrow"><span>$</span><input id="addAmtInput" type="number" min="1" step="any" value="'+addAmount+'" oninput="addAmtTyped(this.value)"></div>'
     +'<div class="hint" id="addEst">'+(est!=null?"≈ "+est.toFixed(4)+" SOL at the live CoinGecko price":"Loading live SOL price…")+'</div></div>'
     +'<div class="pills" id="addPills" style="margin-top:13px;justify-content:center">'+[5,10,20,50].map(a=>'<button class="pill'+(a===addAmount?" on":"")+'" onclick="setAddAmount(this,'+a+')">$'+a+'</button>').join("")+'</div>'
-    +'<div class="small" style="text-align:left;margin-top:13px">You can start from $5 with Transak. Estimate only — the provider adds its own fees, so the SOL you receive will be a little less. Final amount is shown before you pay.</div>'
-    +'<button class="btn primary block" style="margin-top:14px" onclick="addStep2()">Continue</button>');
+    +'<div class="small" style="text-align:left;margin-top:13px">You can start from $5 with Transak. Estimate only — the provider adds its own fees, so the SOL you receive will be a little less. Final amount is shown before you pay.</div>',
+    '<button class="btn primary block" onclick="addStep2()">Continue</button>'));
 }
 function addAmtTyped(v){
   const n=parseFloat(v); if(n>0) addAmount=n;
@@ -2431,11 +2456,11 @@ function addStep2(){
       return '<button class="optrow methodcard'+(addProvider===p.id?" sel":"")+'" onclick="setAddProvider(\''+p.id+'\')"><span class="oic">'+I.card+'</span><span><b>'+p.name+(p.badge?'<span class="provbadge">'+p.badge+'</span>':"")+'</b><span>Minimum $'+p.min+' · '+p.fee+'<br>'+p.note+(below?'<br><b style="color:#C0392B">Your $'+addAmount+' is below the $'+p.min+' minimum.</b>':"")+'</span></span><span class="tick">'+(addProvider===p.id?"✓":"")+'</span></button>';
     }).join("")
     +'<div class="small" style="text-align:left;margin-top:10px">Fees are typical ranges — the provider shows the exact fee and SOL amount before you pay. Checkout opens inside Tokay; your card is entered only on the provider\'s secure checkout.</div>';
-  openModal(modalHead("How do you want to pay?","Choose a payment method")+addStepsHtml(2)+addSummaryHtml()
+  openModal(addSheetHtml(2,"How do you want to pay?","Choose a payment method",addSummaryHtml()
     +methods.map(m=>'<button class="optrow methodcard'+(addMethod===m[0]?" sel":"")+'" onclick="setAddMethod(\''+m[0]+'\')"><span class="oic">'+m[1]+'</span><span><b>'+m[2]+'</b><span>'+m[3]+'</span></span><span class="tick">'+(addMethod===m[0]?"✓":"")+'</span></button>').join("")
-    +provHtml
-    +'<button class="btn primary block" style="margin-top:16px" onclick="addStep3()">Continue</button>'
-    +'<button class="btn ghost block" onclick="addStep1()">Back</button>');
+    +provHtml,
+    '<button class="btn primary block" onclick="addStep3()">Continue</button>'
+    +'<button class="btn ghost block" onclick="addStep1()">Back</button>'));
 }
 function setAddMethod(m){ addMethod=m; addStep2(); }
 function setAddProvider(p){ addProvider=p; addStep2(); }
@@ -2457,33 +2482,90 @@ function providerCheckoutUrl(){
   if(addMethod==="card") q.set("paymentMethod","credit_debit_card");
   return CONFIG.ONRAMP_URL+"?"+q.toString();
 }
-function addStep3(){
+function providerKeyConfigured(){
+  if(addProvider==="transak") return !!(CONFIG.TRANSAK_SESSION_ENABLED&&CONFIG.TRANSAK_API_KEY);
+  if(addProvider==="ramp") return !!CONFIG.RAMP_API_KEY;
+  return !!CONFIG.MOONPAY_API_KEY;
+}
+function checkoutCardHtml(prov,label,note){
+  return addSummaryHtml()
+    +'<div class="checkoutcard"><b>Pay '+fmtUsd(addAmount)+' by '+label+' with '+prov.name+'</b>'
+    +'<div class="small" style="text-align:left;margin-top:8px">'+(note||"Secure checkout opens in a new tab. Card details go only to "+prov.name+", never to Tokay. The provider may ask for an ID check; final fees and SOL amount are confirmed there before you pay.")+'</div>'
+    +'<button class="btn primary block" style="margin-top:14px" onclick="buyWithCard()">Open secure checkout</button>'
+    +'<label>Your Solana address</label><div class="addrbox">'+esc(wallet.address)+'</div>'
+    +'<button class="btn ghost block" onclick="copyText(\''+wallet.address+'\')">Copy address</button></div>'
+    +'<div class="waitline"><span class="waitdot"></span><span>Tokay checks your balance every 10 seconds while this is open and updates automatically when your SOL lands.</span></div>'
+    +'<div class="small" style="text-align:center;margin-top:10px"><a href="#" onclick="addPaidRefresh();return false">Check balance now</a></div>';
+}
+async function transakWidgetUrl(){
+  const client=await loadPrivy();
+  const token=client&&client.getAccessToken?await client.getAccessToken():null;
+  if(!token) throw new Error("No Privy session");
+  const r=await fetch(CONFIG.SUPABASE_URL+"/functions/v1/transak-session",{
+    method:"POST",
+    headers:{apikey:CONFIG.SUPABASE_ANON_KEY,Authorization:"Bearer "+CONFIG.SUPABASE_ANON_KEY,
+      "x-privy-token":token,"Content-Type":"application/json"},
+    body:JSON.stringify({wallet_address:wallet.address,fiat_amount:addAmount,
+      fiat_currency:"USD",payment_method:addMethod==="card"?"credit_debit_card":"bank_transfer"})});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok||!data.widgetUrl) throw new Error(data.error||("Transak session failed ("+r.status+")"));
+  return data.widgetUrl;
+}
+let checkoutFrameTimer=null;
+function showCheckoutFallback(prov,label){
+  const host=$("addCheckoutHost"); if(!host) return;
+  clearTimeout(checkoutFrameTimer);
+  host.innerHTML=checkoutCardHtml(prov,label,"The embedded checkout did not load, so use the secure checkout button below instead. Card details go only to "+prov.name+", never to Tokay.");
+}
+function mountCheckoutFrame(prov,label,url){
+  const host=$("addCheckoutHost"); if(!host) return;
+  host.innerHTML=addSummaryHtml()
+    +'<div class="guardbox"><b>Your card stays private.</b> Card details go only to '+prov.name+', never to Tokay. The provider may ask for an ID check; final fees and SOL amount are confirmed before you pay.</div>'
+    +'<div class="framewrap"><div class="framespin" id="addFrameSpin"><div><div class="spinner"></div><b>Loading '+prov.name+' secure checkout…</b></div></div>'
+    +'<iframe class="checkoutframe" id="addCheckoutFrame" title="'+prov.name+' secure checkout" src="'+esc(url)+'" allow="camera; microphone; payment" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>'
+    +'<div class="waitline"><span class="waitdot"></span><span>Tokay checks your balance every 10 seconds and updates automatically when your SOL lands.</span></div>'
+    +'<div class="small" style="text-align:center;margin-top:10px"><a href="#" onclick="addPaidRefresh();return false">Check balance now</a></div>';
+  const frame=$("addCheckoutFrame");
+  let loaded=false;
+  clearTimeout(checkoutFrameTimer);
+  checkoutFrameTimer=setTimeout(()=>{ if(!loaded) showCheckoutFallback(prov,label); },8000);
+  frame.addEventListener("load",()=>{
+    loaded=true; clearTimeout(checkoutFrameTimer);
+    const spin=$("addFrameSpin"); if(spin) spin.remove();
+  });
+}
+async function addStep3(){
   if(addMethod==="receive"){ addReceiveStep(); return; }
   const prov=onrampProvider();
   if(addAmount<prov.min){ toast(prov.name+" minimum is $"+prov.min+". Increase the amount or pick another provider."); return; }
   const label=addMethod==="card"?"card":"bank transfer";
-  const url=providerCheckoutUrl();
-  openModal(modalHead("Pay by "+label,prov.name+" secure checkout, inside Tokay")+addStepsHtml(3)+addSummaryHtml()
-    +'<div class="guardbox"><b>Your card stays private.</b> Pay in the '+prov.name+' checkout below — card details go only to '+prov.name+', never to Tokay. The provider may ask for an ID check; final fees and SOL amount are confirmed there before you pay.</div>'
-    +'<iframe class="checkoutframe" title="'+prov.name+' secure checkout" src="'+esc(url)+'" allow="payment; camera" referrerpolicy="strict-origin-when-cross-origin"></iframe>'
-    +'<div class="waitline"><span class="waitdot"></span><span id="addWaitText">Waiting for your payment — Tokay checks your balance every 10 seconds and updates automatically. No need to come back and tap anything.</span></div>'
-    +'<div class="small" style="text-align:left;margin-top:10px">Checkout blank or showing a provider error? <a href="#" onclick="buyWithCard();return false">Open it in a new tab</a> instead, or copy your address and paste it there:</div>'
-    +'<label>Your Solana address</label><div class="addrbox">'+esc(wallet.address)+'</div>'
-    +'<button class="btn ghost block" onclick="copyText(\''+wallet.address+'\')">Copy address</button>'
-    +'<div class="small" style="text-align:center;margin-top:10px"><a href="#" onclick="addPaidRefresh();return false">Check balance now</a></div>'
-    +'<button class="btn ghost block" onclick="addStep2()">Back</button>');
+  const configured=providerKeyConfigured();
+  openModal(addSheetHtml(3,"Pay by "+label,prov.name+" secure checkout",
+    '<div id="addCheckoutHost">'
+    +(configured
+      ? addSummaryHtml()+'<div class="framespin" style="position:static;margin-top:12px"><div><div class="spinner"></div><b>Preparing '+prov.name+' secure checkout…</b></div></div>'
+      : checkoutCardHtml(prov,label))
+    +'</div>',
+    '<button class="btn ghost block" onclick="addStep2()">Back</button>'));
   startAddPoll();
+  if(!configured) return;
+  try{
+    const url=addProvider==="transak"?await transakWidgetUrl():providerCheckoutUrl();
+    if($("addCheckoutHost")) mountCheckoutFrame(prov,label,url);
+  }catch(e){
+    showCheckoutFallback(prov,label);
+  }
 }
 function addReceiveStep(){
-  openModal('<div style="text-align:center">'+modalHead("Receive from exchange","Withdraw SOL to your Tokay Agent wallet")+addStepsHtml(3)
+  openModal(addSheetHtml(3,"Receive from exchange","Withdraw SOL to your Tokay Agent wallet",'<div style="text-align:center">'
     +'<div class="guardbox" style="text-align:left"><b>1.</b> Open your exchange app and choose Withdraw.<br><b>2.</b> Pick SOL and the <b>Solana</b> network.<br><b>3.</b> Scan this QR or paste your address.</div>'
     +'<div class="qrbox" id="addRecvQr"></div>'
     +'<div class="addrbox">'+esc(wallet.address)+'</div>'
     +'<div class="warnbox" style="text-align:left">Solana network only. Sending from another network can lose your funds.</div>'
     +'<div class="waitline" style="text-align:left"><span class="waitdot"></span><span>Waiting for your SOL — Tokay checks every 10 seconds and updates automatically when it lands.</span></div>'
     +'<button class="btn block" style="margin-top:12px" onclick="copyText(\''+wallet.address+'\')">Copy address</button>'
-    +'<div class="small" style="text-align:center;margin-top:10px"><a href="#" onclick="addPaidRefresh();return false">Check balance now</a></div>'
-    +'<button class="btn ghost block" onclick="addStep2()">Back</button></div>');
+    +'<div class="small" style="text-align:center;margin-top:10px"><a href="#" onclick="addPaidRefresh();return false">Check balance now</a></div></div>',
+    '<button class="btn ghost block" onclick="addStep2()">Back</button>'));
   drawQR("addRecvQr",wallet.address,196);
   startAddPoll();
 }
