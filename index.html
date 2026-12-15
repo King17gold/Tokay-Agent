@@ -1034,7 +1034,7 @@ function dexPoolRows(pools,at){
       :'<div class="dexlogo">'+esc((x.name||"?")[0])+'</div>';
     return '<div class="dexcard" style="animation-delay:'+(i*70)+'ms"><div class="mrank">#'+(i+1)+'</div>'
     +'<div class="tokcell">'+logo+'<div><b>'+esc(x.name)+'</b><span class="dexbadge">'+esc(x.dex||"Solana DEX")+'</span></div></div>'
-    +'<div class="num"><b>'+fmtPrice(x.price)+'</b><span class="pctpill '+(up?"up":"down")+'">'+(up?"▲ ":"▼ ")+pct(x.change24)+' 24h</span></div>'
+    +'<div class="num"><b>'+fmtPrice(x.price)+'</b><span class="pctpill '+(up?"up":"down")+'">'+pct(x.change24)+' 24h</span></div>'
     +'<div class="num"><b>'+fmtBig(x.liquidity)+'</b><span>liquidity</span><div class="liqbar"><i style="width:'+liqPct+'%"></i></div></div>'
     +'<div class="num dexvol"><b>'+fmtBig(x.volume24)+'</b><span>24h volume</span></div></div>';
   }).join("");
