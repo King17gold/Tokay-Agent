@@ -334,8 +334,8 @@ const CONFIG = {
   PRIVY_APP_ID: "cmxo5sip1000i0glahuhojwnq",
   // Supabase project (profiles, published trades, copy settings).
   // Use the public anon key only — never a service-role key in the browser.
-  SUPABASE_URL: "",
-  SUPABASE_ANON_KEY: "",
+  SUPABASE_URL: "https://oclooapdgxopjfxxkmjq.supabase.co",
+  SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9jbG9vYXBkZ3hvcGpmeHhrbWpxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyODcxNjUsImV4cCI6MjExMjg2MzE2NX0.l3Vq0h5MfPq0eFNDvF9Qe8rVJh6N1Mf8hT2sWmQc4Yk",
   COINGECKO_API_KEY: "",
   ONRAMP_URL: "https://www.moonpay.com/buy/sol",
   SOLANA_RPC: "https://api.mainnet-beta.solana.com"
@@ -710,6 +710,87 @@ function finishSignIn(profile,kind){
   toast("Welcome, "+displayName()+". Your wallet is ready.");
 }
 
+
+/* ---------- Supabase profile sync + payment ID ----------
+   Profiles/settings sync across devices. Reads use the public anon key
+   (payment ID lookup is public). Writes go through the profile-sync Edge
+   Function, which verifies the Privy access token server-side — the app
+   never writes profiles directly and never holds a service-role key.
+   If Supabase is unreachable the app keeps working from local storage. */
+let sbSyncTimer=null, sbSyncing=false, sbSyncedWallet="";
+function sbConfigured(){ return !!(CONFIG.SUPABASE_URL&&CONFIG.SUPABASE_ANON_KEY); }
+async function sbRest(path){
+  const r=await fetch(CONFIG.SUPABASE_URL+"/rest/v1/"+path,{
+    headers:{apikey:CONFIG.SUPABASE_ANON_KEY,Authorization:"Bearer "+CONFIG.SUPABASE_ANON_KEY}});
+  if(!r.ok) throw new Error("Supabase read failed ("+r.status+")");
+  return r.json();
+}
+async function sbProfileByWallet(addr){
+  if(!sbConfigured()||!addr) return null;
+  const rows=await sbRest("profiles?select=*&wallet_address=eq."+encodeURIComponent(addr)+"&limit=1");
+  return (rows&&rows[0])||null;
+}
+async function sbProfileByPaymentId(id){
+  if(!sbConfigured()) return null;
+  const rows=await sbRest("profiles?select=wallet_address,payment_id,name&payment_id=eq."+encodeURIComponent(id)+"&limit=1");
+  return (rows&&rows[0])||null;
+}
+function applyServerProfile(row){
+  if(!row||!user) return;
+  if(row.name) user.name=row.name;
+  if(row.payment_id) user.username=row.payment_id;
+  if(row.nickname!=null) user.nickname=row.nickname;
+  if(row.bio!=null) user.bio=row.bio;
+  if(row.x_handle){ user.x=row.x_handle; settings.xLinked=true; }
+  if(row.settings&&typeof row.settings==="object"){
+    settings=Object.assign({},DEFAULT_SETTINGS,settings,row.settings);
+    settings.maxLev=Math.min(5,Number(settings.maxLev)||5);
+  }
+  saveAll();
+  store.set("profile:"+row.wallet_address,{name:user.name,username:user.username});
+}
+async function syncProfileToSupabase(quiet){
+  if(!sbConfigured()||!user||!wallet) return false;
+  if(wallet.kind!=="email"&&wallet.kind!=="google") return false;
+  if(sbSyncing) return false;
+  sbSyncing=true;
+  try{
+    const client=await loadPrivy();
+    const token=client&&client.getAccessToken?await client.getAccessToken():null;
+    if(!token) throw new Error("No Privy session");
+    const paymentId=String(username()||"").toLowerCase().replace(/^@/,"");
+    if(!/^[a-z0-9_]{3,24}$/.test(paymentId)) throw new Error("Payment ID must be 3-24 characters: lowercase letters, numbers or underscore");
+    const r=await fetch(CONFIG.SUPABASE_URL+"/functions/v1/profile-sync",{
+      method:"POST",
+      headers:{apikey:CONFIG.SUPABASE_ANON_KEY,Authorization:"Bearer "+CONFIG.SUPABASE_ANON_KEY,
+        "x-privy-token":token,"Content-Type":"application/json"},
+      body:JSON.stringify({wallet_address:wallet.address,payment_id:paymentId,
+        name:user.name||null,nickname:user.nickname||null,bio:user.bio||null,
+        x_handle:user.x||null,settings:settings})});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(data.error||("Sync failed ("+r.status+")"));
+    sbSyncedWallet=wallet.address;
+    return true;
+  }catch(e){
+    if(!quiet) toast("Profile sync failed: "+privyErrorText(e)+". Saved on this device.");
+    return false;
+  }finally{ sbSyncing=false; }
+}
+function queueProfileSync(){
+  if(!sbConfigured()) return;
+  clearTimeout(sbSyncTimer);
+  sbSyncTimer=setTimeout(()=>{ syncProfileToSupabase(true); },800);
+}
+async function loadServerProfile(addr){
+  if(!sbConfigured()||!addr) return;
+  try{
+    const row=await sbProfileByWallet(addr);
+    if(row){ applyServerProfile(row); if(user&&wallet) renderApp(); }
+  }catch(e){ toast("Could not load your synced profile. Using this device's copy."); }
+  // Create/update the server row so this device's edits sync everywhere.
+  syncProfileToSupabase(true);
+}
+
 /* ---------- Privy (real email code + Google + embedded wallet) ----------
    @privy-io/js-sdk-core (vanilla JS SDK) loaded from esm.sh.
    Flow per Privy docs (docs.privy.io/recipes/core-js) and the official
@@ -791,10 +872,11 @@ async function finishPrivySignIn(client,session,profile,kind){
   const email=(emailAcct&&emailAcct.address)||(googleAcct&&googleAcct.email)||(profile&&profile.email)||"";
   const name=(profile&&profile.name)||(googleAcct&&googleAcct.name)||(email?email.split("@")[0].replace(/[._-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase()):"Tokay User");
   const username=(profile&&profile.username)||(email?email.split("@")[0].toLowerCase():"tokayuser");
-  if(user&&wallet&&wallet.address===addr){ refreshWalletBalances(); return; }
+  if(user&&wallet&&wallet.address===addr){ refreshWalletBalances(); if(sbSyncedWallet!==addr) loadServerProfile(addr); return; }
   const saved=store.get("profile:"+addr,null);
   finishSignIn(Object.assign({},saved||{},{name:(saved&&saved.name)||name,username:(saved&&saved.username)||username,email:email,walletAddress:addr}),kind);
   store.set("profile:"+addr,{name:user.name,username:user.username});
+  loadServerProfile(addr);
 }
 async function privyEmailFlow(email,profile){
   const client=await loadPrivy();
@@ -1522,13 +1604,48 @@ function openSend(prefillAddr){
     +'<label>Token</label><div style="display:flex;gap:11px;align-items:center;background:#fff;border:1.5px solid #CFC7B2;border-radius:17px;padding:13px">'
     +'<span id="sendLogo">'+tokenLogo(sol)+'</span><div style="flex:1"><b id="sendName">'+sol.name+'</b><div class="hint" id="sendBal">Balance '+(holdings.SOL||0)+' SOL</div></div>'
     +tokenSelect("sendToken","SOL","sendTokenChanged()")+'</div>'
-    +'<label>Recipient address</label><input class="field" id="sendAddr" placeholder="Paste Solana wallet address" value="'+esc(prefillAddr||"")+'">'
+    +'<label>Recipient</label><input class="field" id="sendAddr" placeholder="Payment ID (@username) or Solana address" value="'+esc(prefillAddr||"")+'" autocapitalize="off" spellcheck="false" oninput="sendRecipientChanged()">'
+    +'<div id="sendResolved" class="small" style="text-align:left"></div>'
     +'<label>Amount</label><div style="display:flex;gap:10px;align-items:center;background:#fff;border:1.5px solid #CFC7B2;border-radius:17px;padding:13px">'
     +'<div style="flex:1"><input id="sendAmt" type="number" step="any" min="0" placeholder="0.00" value="" style="border:0;outline:none;font-size:26px;font-weight:900;width:150px" oninput="sendAmtChanged()">'
     +'<div class="hint" id="sendUsd">≈ —</div></div>'
     +'<button class="pill" onclick="sendMax()">MAX</button></div>'
     +'<div style="margin-top:12px">'+kv("Network fee","0.000005 SOL")+kv("Recipient receives",'<span id="sendRecv">0 SOL</span>')+kv("Speed","Under 1 minute")+'</div>'
     +'<button class="btn primary block" onclick="reviewSend()">Review send</button>');
+}
+
+let sendResolvedProfile=null, sendResolveTimer=null;
+function sendRecipientChanged(){
+  sendResolvedProfile=null;
+  const el=$("sendResolved"); if(el) el.textContent="";
+  clearTimeout(sendResolveTimer);
+  const raw=(($("sendAddr")||{}).value||"").trim();
+  if(!raw.startsWith("@")) return;
+  sendResolveTimer=setTimeout(async()=>{
+    const id=raw.slice(1).toLowerCase();
+    const box=$("sendResolved"); if(!box) return;
+    if(!/^[a-z0-9_]{3,24}$/.test(id)){ box.textContent="Payment IDs are 3-24 characters: lowercase letters, numbers or underscore."; return; }
+    box.textContent="Looking up @"+id+"…";
+    try{
+      const row=await sbProfileByPaymentId(id);
+      if(!row){ box.textContent="No Tokay user found with payment ID @"+id+". Check the spelling."; return; }
+      sendResolvedProfile=row;
+      box.innerHTML="Paying <b>"+esc(row.name||("@"+row.payment_id))+"</b> (@"+esc(row.payment_id)+") · wallet <b>"+esc(shortAddr(row.wallet_address))+"</b>";
+    }catch(e){ box.textContent="Could not look up that payment ID right now. Check your connection."; }
+  },450);
+}
+async function resolveSendRecipient(raw){
+  raw=String(raw||"").trim();
+  if(raw.startsWith("@")){
+    const id=raw.slice(1).toLowerCase();
+    if(!/^[a-z0-9_]{3,24}$/.test(id)) throw new Error("Payment IDs are 3-24 characters: lowercase letters, numbers or underscore.");
+    const row=(sendResolvedProfile&&sendResolvedProfile.payment_id===id)
+      ? sendResolvedProfile : await sbProfileByPaymentId(id);
+    if(!row) throw new Error("No Tokay user found with payment ID @"+id+". Check the spelling.");
+    return {address:row.wallet_address,label:(row.name||("@"+row.payment_id))+" (@"+row.payment_id+")"};
+  }
+  if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(raw)) throw new Error("Enter a payment ID (@username) or a valid Solana address.");
+  return {address:raw,label:shortAddr(raw)};
 }
 function sendTokenChanged(){
   const t=tokenBy($("sendToken").value);
@@ -1542,16 +1659,17 @@ function sendAmtChanged(){
   $("sendRecv").textContent=amt+" "+t.symbol;
 }
 function sendMax(){ const t=tokenBy($("sendToken").value); $("sendAmt").value=holdings[t.symbol]||0; sendAmtChanged(); }
-function reviewSend(){
-  const t=tokenBy($("sendToken").value), addr=($("sendAddr").value||"").trim(), amt=parseFloat($("sendAmt").value)||0;
-  if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr)){ toast("Paste a valid Solana address."); return; }
+async function reviewSend(){
+  const t=tokenBy($("sendToken").value), raw=($("sendAddr").value||"").trim(), amt=parseFloat($("sendAmt").value)||0;
+  let recipient;
+  try{ recipient=await resolveSendRecipient(raw); }
+  catch(e){ toast(privyErrorText(e)); return; }
   if(amt<=0){ toast("Enter an amount."); return; }
   if(amt>(holdings[t.symbol]||0)){ toast("Not enough "+t.symbol+" in your wallet."); return; }
-  if(settings.confirmSend && !confirm("Send "+amt+" "+t.symbol+" ("+fmtUsd(amt*t.price)+") to "+shortAddr(addr)+"?")) return;
-  holdings[t.symbol]-=amt; balance=Math.max(0,balance-amt*t.price);
-  activity.unshift({kind:"send",title:"Sent "+amt+" "+t.symbol,sub:"Just now · to "+shortAddr(addr),amt:"-"+fmtUsd(amt*t.price),cls:"red"});
-  saveAll(); closeModal(); toast("Sent "+amt+" "+t.symbol+".");
-  if(currentPage==="wallet") goPage("wallet");
+  if(settings.confirmSend && !confirm("Send "+amt+" "+t.symbol+" ("+fmtUsd(amt*t.price)+") to "+recipient.label+"\nWallet: "+recipient.address+"?")) return;
+  // Honest guard: onchain signing/broadcast is the next step. Never fake
+  // a sent payment or deduct the balance until a real signature exists.
+  toast("Recipient confirmed: "+recipient.label+" · "+shortAddr(recipient.address)+". Signing and broadcast are not live yet, so nothing was sent.");
 }
 function openReceive(){
   openModal('<div style="text-align:center">'+modalHead("Receive","Scan or copy your Solana address")
@@ -1806,10 +1924,10 @@ function switchSetting(key){
 function updateSetting(key,value){
   const numeric=["maxLev","riskPct","dailyCap","copyMax","copyStop"];
   settings[key]=numeric.includes(key)?Number(value):value;
-  saveAll(); toast("Settings saved.");
+  saveAll(); toast("Settings saved."); queueProfileSync();
   if(key==="maxLev"||key==="riskPct"||key==="dailyCap") renderAppKeepPage();
 }
-function toggleSetting(key,el){ settings[key]=!settings[key]; saveAll(); el.classList.toggle("on",settings[key]); toast("Settings saved."); }
+function toggleSetting(key,el){ settings[key]=!settings[key]; saveAll(); el.classList.toggle("on",settings[key]); toast("Settings saved."); queueProfileSync(); }
 function renderAppKeepPage(){ const p=currentPage; renderApp(); goPage(p==="settings"?"settings":p); }
 function viewSettings(){
   const initial=displayName()[0].toUpperCase();
@@ -1820,7 +1938,7 @@ function viewSettings(){
     +'<button class="xlink" onclick="linkX()">'+I.xlogo+(settings.xLinked?"X linked ✓":"Link X account")+'</button></div>'
     +'<div class="setgrid">'
     +'<div class="panel"><h3>Profile</h3><div class="hint">Shows on Bots when you publish a trade</div>'
-    +setRow("Edit profile","Photo, name, username, nickname, bio",'<button class="arrow" onclick="editProfile()">›</button>')
+    +setRow("Edit profile","Payment ID @"+esc(username())+" · name, nickname, bio",'<button class="arrow" onclick="editProfile()">›</button>')
     +setRow("Date of birth","Private, never shown",'<button class="arrow" onclick="toast(\'Date of birth stays private and is never shown publicly.\')">›</button>')
     +setRow("X account","Optional. Shows on your publisher profile",'<button class="selector value" onclick="linkX()">'+(settings.xLinked?"Linked":"Link")+'</button>')
     +'</div>'
@@ -1877,7 +1995,7 @@ function linkX(){
 function doLinkX(){
   const h=(($("xHandle")||{}).value||"").trim();
   if(!h){ toast("Enter your X handle."); return; }
-  settings.xLinked=true; user.x=h.startsWith("@")?h:"@"+h; saveAll(); closeModal();
+  settings.xLinked=true; user.x=h.startsWith("@")?h:"@"+h; saveAll(); queueProfileSync(); closeModal();
   toast("X account linked. It now shows on your publisher profile.");
   goPage("settings");
 }
@@ -1892,18 +2010,35 @@ function doLinkEmail(){
   user.email=email; saveAll(); closeModal(); toast("Email linked: "+email); goPage("settings");
 }
 function editProfile(){
-  openModal(modalHead("Edit profile","This shows on Bots when you publish a trade.")
+  openModal(modalHead("Edit profile","This shows on Bots when you publish a trade. Your username is your payment ID — people pay you with @"+esc(username())+".")
     +'<label>Name</label><input class="field" id="epName" value="'+esc(displayName())+'">'
-    +'<label>Username</label><input class="field" id="epUser" value="@'+esc(username())+'">'
+    +'<label>Payment ID (username)</label><input class="field" id="epUser" value="@'+esc(username())+'" autocapitalize="off" spellcheck="false">'
+    +'<div class="small" style="text-align:left">3-24 characters: lowercase letters, numbers or underscore. This syncs to your account on every device.</div>'
     +'<label>Nickname</label><input class="field" id="epNick" placeholder="Nickname (optional)" value="'+esc((user&&user.nickname)||"")+'">'
     +'<label>Bio</label><input class="field" id="epBio" placeholder="Short bio" value="'+esc((user&&user.bio)||"")+'">'
-    +'<button class="btn primary block" onclick="saveProfile()">Save profile</button>');
+    +'<button class="btn primary block" id="epSave" onclick="saveProfile()">Save profile</button>');
 }
-function saveProfile(){
-  user.name=($("epName").value||displayName()).trim();
-  user.username=($("epUser").value||username()).trim().replace(/^@/,"");
-  user.nickname=$("epNick").value.trim(); user.bio=$("epBio").value.trim();
-  saveAll(); closeModal(); toast("Profile saved."); goPage("settings");
+async function saveProfile(){
+  const paymentId=($("epUser").value||"").trim().toLowerCase().replace(/^@/,"");
+  if(!/^[a-z0-9_]{3,24}$/.test(paymentId)){
+    toast("Payment ID must be 3-24 characters: lowercase letters, numbers or underscore."); return;
+  }
+  const btn=$("epSave"); if(btn) btn.disabled=true;
+  try{
+    if(sbConfigured()&&paymentId!==username()){
+      const taken=await sbProfileByPaymentId(paymentId).catch(()=>null);
+      if(taken&&taken.wallet_address!==wallet.address){
+        toast("That payment ID is taken. Try another one."); return;
+      }
+    }
+    user.name=($("epName").value||displayName()).trim();
+    user.username=paymentId;
+    user.nickname=$("epNick").value.trim(); user.bio=$("epBio").value.trim();
+    saveAll(); closeModal(); goPage("settings");
+    const synced=await syncProfileToSupabase(false);
+    toast(synced?"Profile saved and synced. Your payment ID is @"+paymentId:"Profile saved on this device.");
+    goPage("settings");
+  }finally{ const b=$("epSave"); if(b) b.disabled=false; }
 }
 function exportWallet(){
   openModal(modalHead("Export wallet","Move your wallet to Phantom or another Solana wallet.")
