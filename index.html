@@ -321,7 +321,14 @@ select.selector{appearance:none;-webkit-appearance:none;background-image:url("da
    Integration points live in CONFIG. Add a Privy app ID and an optional
    CoinGecko key there when accounts are ready. */
 const CONFIG = {
+  // Paste the Privy app ID here to turn on real email-code + Google sign-in
+  // with an embedded Solana wallet. Until then those buttons say plainly
+  // that sign-in is not connected yet — they never fake a login.
   PRIVY_APP_ID: "",
+  // Supabase project (profiles, published trades, copy settings).
+  // Use the public anon key only — never a service-role key in the browser.
+  SUPABASE_URL: "",
+  SUPABASE_ANON_KEY: "",
   COINGECKO_API_KEY: "",
   ONRAMP_URL: "https://www.moonpay.com/buy/sol",
   SOLANA_RPC: "https://api.mainnet-beta.solana.com"
@@ -380,7 +387,8 @@ const TOKENS = [
   {symbol:"USDC",name:"USD Coin",id:"usd-coin",mint:"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",decimals:6,color:"#2775CA",price:1,base:1,change:0,volume:7.9e9,image:""},
   {symbol:"WIF",name:"dogwifhat",id:"dogwifcoin",mint:"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",decimals:6,color:"#C98BB9",price:2.14,base:2.14,change:6.4,volume:288e6,image:""},
   {symbol:"POPCAT",name:"Popcat",id:"popcat",mint:"7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",decimals:9,color:"#E8B4B8",price:0.92,base:0.92,change:3.1,volume:74e6,image:""},
-  {symbol:"RAY",name:"Raydium",id:"raydium",mint:"4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",decimals:6,color:"#5B6ABF",price:4.62,base:4.62,change:2.3,volume:61e6,image:""}
+  {symbol:"RAY",name:"Raydium",id:"raydium",mint:"4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",decimals:6,color:"#5B6ABF",price:4.62,base:4.62,change:2.3,volume:61e6,image:""},
+  {symbol:"PYTH",name:"Pyth Network",id:"pyth-network",mint:"HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3",decimals:6,color:"#6C4CF1",price:0.16,base:0.16,change:1.4,volume:42e6,image:""}
 ];
 const tokenBy = sym => TOKENS.find(t=>t.symbol===String(sym||"").toUpperCase()) || TOKENS[0];
 function tokenLogo(t,size){
@@ -418,13 +426,22 @@ let settings = Object.assign({},DEFAULT_SETTINGS,store.get("settings",{}));
 settings.maxLev=Math.min(5,Number(settings.maxLev)||5);
 let user = store.get("user",null);
 let wallet = store.get("wallet",null);
-let balance = store.get("balance",1248.30);
-let holdings = store.get("holdings",{SOL:6.42,USDC:250,BONK:1240000,JUP:38.5});
-let activity = store.get("activity",[
-  {kind:"receive",title:"Received 2 SOL",sub:"Today · from James",amt:"+$285.20",cls:"green"},
-  {kind:"swap",title:"Swapped USDC → SOL",sub:"Yesterday",amt:"$100.00",cls:""},
-  {kind:"send",title:"Sent 0.5 SOL",sub:"2 days ago",amt:"-$71.30",cls:"red"}
-]);
+let balance = 0;
+let holdings = {};
+let unknownHoldings = [];
+let walletLoaded = false;
+let activity = store.get("activity",[]);
+// One-time cleanup: earlier builds stored seeded funds/activity on the device.
+// Real balances now come from Solana mainnet, so clear that stored state.
+if(store.get("stateVersion",0)!==2){
+  store.set("balance",0); store.set("holdings",{}); store.set("activity",[]);
+  activity=[]; store.set("stateVersion",2);
+  // Earlier email/Google taps created a local session with a random address
+  // the user does not control. Clear it; imported/connected wallets stay.
+  if(wallet&&(wallet.kind==="email"||wallet.kind==="google")){
+    user=null; wallet=null; store.set("user",null); store.set("wallet",null);
+  }
+}
 let copied = store.get("copied",[]);
 let liveData = false;
 let currentPage = "home";
@@ -437,9 +454,57 @@ function saveAll(){ balance=totalBalance(); store.set("settings",settings); stor
 const B58="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 function base58(bytes){ let n=0n; for(const b of bytes) n=(n<<8n)+BigInt(b); let s=""; while(n>0n){s=B58[Number(n%58n)]+s;n/=58n;} for(const b of bytes){ if(b===0)s="1"+s; else break; } return s||"1"; }
 function randomAddress(){ const b=new Uint8Array(32); crypto.getRandomValues(b); return base58(b); }
+function base58Decode(str){
+  let n=0n;
+  for(const ch of String(str).trim()){ const i=B58.indexOf(ch); if(i<0) throw new Error("bad base58"); n=n*58n+BigInt(i); }
+  const bytes=[]; while(n>0n){ bytes.unshift(Number(n%256n)); n/=256n; }
+  for(const ch of String(str).trim()){ if(ch==="1") bytes.unshift(0); else break; }
+  return new Uint8Array(bytes);
+}
+// Imported private key lives ONLY in this in-memory variable for the session.
+// It is never written to localStorage, never sent anywhere, and is cleared on logout.
+let importedSecretKey = null;
 function ensureWallet(kind){ if(!wallet){ wallet={address:randomAddress(),kind:kind||"email"}; } saveAll(); return wallet; }
 function displayName(){ return (user&&user.name)||"Favour"; }
 function username(){ return (user&&user.username)||"favour"; }
+
+/* ---------- Real onchain balances (Solana mainnet) ---------- */
+async function rpc(method,params){
+  const r=await fetch(CONFIG.SOLANA_RPC,{method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method:method,params:params})});
+  if(!r.ok) throw new Error("RPC "+r.status);
+  const j=await r.json();
+  if(j.error) throw new Error(j.error.message||"RPC error");
+  return j.result;
+}
+async function refreshWalletBalances(){
+  if(!wallet||!wallet.address) return;
+  try{
+    const mintMap={}; TOKENS.forEach(t=>{ if(t.mint) mintMap[t.mint]=t; });
+    const next={}, unknown=[];
+    const lamports=await rpc("getBalance",[wallet.address,{commitment:"confirmed"}]);
+    const sol=(lamports&&lamports.value?lamports.value:0)/1e9;
+    if(sol>0) next.SOL=sol;
+    for(const programId of ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA","TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"]){
+      try{
+        const res=await rpc("getTokenAccountsByOwner",[wallet.address,{programId:programId},{encoding:"jsonParsed",commitment:"confirmed"}]);
+        ((res&&res.value)||[]).forEach(acc=>{
+          const info=acc&&acc.account&&acc.account.data&&acc.account.data.parsed&&acc.account.data.parsed.info;
+          if(!info||!info.mint||!info.tokenAmount) return;
+          const amt=Number(info.tokenAmount.uiAmount||0);
+          if(!(amt>0)) return;
+          const t=mintMap[info.mint];
+          if(t) next[t.symbol]=(next[t.symbol]||0)+amt;
+          else unknown.push({mint:info.mint,amount:amt,decimals:info.tokenAmount.decimals});
+        });
+      }catch(e){ /* one token program failing should not hide the rest */ }
+    }
+    const changed=JSON.stringify(next)!==JSON.stringify(holdings)||JSON.stringify(unknown)!==JSON.stringify(unknownHoldings);
+    holdings=next; unknownHoldings=unknown; walletLoaded=true;
+    balance=totalBalance(); renderDynamic();
+    if(changed&&user&&(currentPage==="wallet"||currentPage==="home")&&!$("modalRoot").innerHTML) goPage(currentPage);
+  }catch(e){ /* keep last known (starts at $0.00) if RPC is unreachable */ }
+}
 
 /* ---------- CoinGecko ---------- */
 async function cg(path){
@@ -519,7 +584,7 @@ function renderAuth(){
       +'<button class="btn google block" onclick="googleSignIn()">'+I.glogo+'Sign up with Google</button>'
       +'<button class="btn ghost block" onclick="importWallet()">Import wallet</button>'
       +'<div class="switchline">Already have an account? <button onclick="setAuth(\'login\')">Sign in</button></div>'
-      +'<div class="small">After you tap Create account, we send a 6-digit code to your email to confirm it is you.</div>'
+      +'<div class="small">'+(CONFIG.PRIVY_APP_ID?"After you tap Create account, we send a 6-digit code to your email to confirm it is you.":"Email codes are not connected yet — sign-in backend is being set up. You can import your wallet now.")+'</div>'
     : '<h2>Welcome to Tokay Agent</h2><div class="sub">Sign in and your Solana wallet is generated for you. No seed phrase, no password.</div>'
       +'<label>Email address</label><input class="field" id="liEmail" placeholder="Enter your email address" autocomplete="email" inputmode="email">'
       +'<div id="codeArea"></div>'
@@ -534,6 +599,7 @@ function renderAuth(){
     +'<div class="browserbar"><span class="dot" style="background:#FF5F57"></span><span class="dot" style="background:#FEBC2E"></span><span class="dot" style="background:#28C840"></span><div class="url">tokayagent.app'+(signup?"/signup":"")+'</div></div>'
     +'<div class="authlayout">'+authLeft(signup)+'<div class="authright">'+right+'</div></div></div></div>';
   renderDynamic();
+  if(!liveData) refreshMarkets(); // live CoinGecko prices on the sign-in page too
 }
 function setAuth(mode){ authMode=mode; pendingEmail=""; renderAuth(); }
 function validEmail(v){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v||"").trim()); }
@@ -543,29 +609,110 @@ function showCodeStep(email,onDone){
     +'<div class="codeboxes">'+[0,1,2,3,4,5].map(i=>'<input id="code'+i+'" maxlength="1" inputmode="numeric" autocomplete="one-time-code" oninput="codeAdvance(this,'+i+')">').join("")+'</div>'
     +'<div class="small">Check your inbox. The code expires soon.</div>';
   const btn=$("liBtn")||$("suBtn");
-  if(btn){ btn.textContent="Verify code"; btn.onclick=()=>{
+  if(btn){ btn.textContent="Verify code"; btn.onclick=async()=>{
     const code=[0,1,2,3,4,5].map(i=>($("code"+i)||{}).value||"").join("");
     if(!/^\d{6}$/.test(code)){ toast("Enter the full 6-digit code."); return; }
-    onDone();
+    btn.disabled=true;
+    try{ await onDone(code); }
+    catch(e){ toast(e&&e.userMessage?e.userMessage:"That code did not work. Check it and try again."); }
+    finally{ btn.disabled=false; }
   }; }
   const first=$("code0"); if(first) first.focus();
 }
 function codeAdvance(el,i){ el.value=el.value.replace(/\D/g,"").slice(0,1); if(el.value&&i<5){ const n=$("code"+(i+1)); if(n)n.focus(); } }
 function finishSignIn(profile,kind){
-  user = Object.assign({name:"Favour",username:"favour",email:""},profile||{});
+  const p=Object.assign({},profile||{});
+  if(p.walletAddress) wallet={address:p.walletAddress,kind:kind||"email"};
+  delete p.walletAddress;
+  user = Object.assign({name:"Favour",username:"favour",email:""},p);
   ensureWallet(kind||"email");
   if(wallet && kind) wallet.kind=kind;
-  currentPage="home"; saveAll(); renderApp(); toast("Welcome, "+displayName()+". Your wallet is ready.");
+  currentPage="home"; saveAll(); renderApp(); refreshWalletBalances();
+  toast("Welcome, "+displayName()+". Your wallet is ready.");
 }
-function startLogin(){
-  const email=($("liEmail")||{}).value||"";
-  if(!validEmail(email)){ toast("Enter a valid email address."); return; }
-  showCodeStep(email.trim(),()=>{
-    const name=email.split("@")[0].replace(/[._-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase());
-    finishSignIn({name:name||"Favour",username:email.split("@")[0].toLowerCase(),email:email.trim()},"email");
+
+/* ---------- Privy (real email code + Google + embedded wallet) ----------
+   Active only when CONFIG.PRIVY_APP_ID is set. Without it, the buttons
+   below say plainly that sign-in is not connected yet. */
+let privyClient=null, privyLoading=null;
+async function loadPrivy(){
+  if(!CONFIG.PRIVY_APP_ID) return null;
+  if(privyClient) return privyClient;
+  if(!privyLoading){
+    privyLoading=(async()=>{
+      const mod=await import("https://esm.sh/@privy-io/js-sdk-core");
+      const Privy=mod.default||mod.Privy;
+      if(!Privy) throw new Error("Privy SDK did not load");
+      let storage;
+      try{ if(mod.LocalStorage) storage=new mod.LocalStorage(); }catch(e){}
+      privyClient=new Privy({appId:CONFIG.PRIVY_APP_ID,storage:storage});
+      return privyClient;
+    })();
+  }
+  return privyLoading;
+}
+function authNotReady(title,msg){
+  openModal(modalHead(title,"")
+    +'<div class="guardbox">'+esc(msg)+'</div>'
+    +'<div class="small" style="text-align:left">You can still import your Solana wallet, or connect a wallet in a wallet browser. No account is created until sign-in is connected.</div>'
+    +'<button class="btn primary block" onclick="closeModal();importWallet()">Import wallet instead</button>'
+    +'<button class="btn ghost block" onclick="closeModal()">Back</button>');
+}
+function findSolanaAddress(obj,depth){
+  if(!obj||depth>5) return "";
+  if(typeof obj==="string") return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(obj)?obj:"";
+  if(Array.isArray(obj)){ for(const v of obj){ const a=findSolanaAddress(v,depth+1); if(a) return a; } return ""; }
+  if(typeof obj==="object"){
+    const keys=Object.keys(obj);
+    for(const k of keys){ if(/solana/i.test(String(obj[k]&&obj[k].chainType||obj[k]&&obj[k].chain_type||""))){ const a=findSolanaAddress(obj[k].address||obj[k],depth+1); if(a) return a; } }
+    for(const k of ["address","walletAddress","publicKey","solanaAddress"]){ const a=findSolanaAddress(obj[k],depth+1); if(a) return a; }
+    for(const k of keys){ const a=findSolanaAddress(obj[k],depth+1); if(a) return a; }
+  }
+  return "";
+}
+async function privyEmbeddedAddress(client,result){
+  let addr=findSolanaAddress(result,0);
+  if(addr) return addr;
+  const ew=client&&(client.embeddedWallet||client.embeddedWallets);
+  if(ew){
+    for(const fn of ["create","createWallet","getOrCreate"]){
+      if(typeof ew[fn]==="function"){
+        try{ const r=await ew[fn]({chainType:"solana"}); addr=findSolanaAddress(r,0); if(addr) return addr; }catch(e){}
+        try{ const r=await ew[fn]("solana"); addr=findSolanaAddress(r,0); if(addr) return addr; }catch(e){}
+      }
+    }
+    if(typeof ew.get==="function"){ try{ addr=findSolanaAddress(await ew.get(),0); if(addr) return addr; }catch(e){} }
+  }
+  return "";
+}
+async function privyEmailFlow(email,profile){
+  const client=await loadPrivy();
+  const emailAuth=client&&client.auth&&client.auth.email;
+  if(!emailAuth||typeof emailAuth.sendCode!=="function") throw new Error("Privy email sign-in is not available");
+  await emailAuth.sendCode(email);
+  showCodeStep(email,async(code)=>{
+    let result;
+    if(typeof emailAuth.loginWithCode==="function") result=await emailAuth.loginWithCode({email:email,code:code});
+    else if(typeof emailAuth.loginWithCode==="undefined"&&typeof emailAuth.verifyCode==="function") result=await emailAuth.verifyCode({email:email,code:code});
+    else throw new Error("Privy code check is not available");
+    const addr=await privyEmbeddedAddress(client,result);
+    if(!addr){ const err=new Error("wallet"); err.userMessage="Signed in, but your Solana wallet could not be created yet. Please try again."; throw err; }
+    finishSignIn(Object.assign({},profile,{email:email,walletAddress:addr}),"email");
   });
 }
-function startSignup(){
+async function startLogin(){
+  const email=(($("liEmail")||{}).value||"").trim();
+  if(!validEmail(email)){ toast("Enter a valid email address."); return; }
+  if(!CONFIG.PRIVY_APP_ID){
+    authNotReady("Email sign-in","Email codes are not connected yet — sign-in backend is being set up.");
+    return;
+  }
+  try{
+    const name=email.split("@")[0].replace(/[._-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase());
+    await privyEmailFlow(email,{name:name||"Favour",username:email.split("@")[0].toLowerCase()});
+  }catch(e){ toast("Could not send the email code. Check your connection and try again."); }
+}
+async function startSignup(){
   const name=(($("suName")||{}).value||"").trim();
   const uname=(($("suUser")||{}).value||"").trim().replace(/^@/,"");
   const email=(($("suEmail")||{}).value||"").trim();
@@ -573,40 +720,114 @@ function startSignup(){
   if(!uname){ toast("Choose a username."); return; }
   if(!validEmail(email)){ toast("Enter a valid email address."); return; }
   if(!$("suTerms").checked){ toast("Please agree to the Terms to continue."); return; }
-  showCodeStep(email,()=>finishSignIn({name:name,username:uname,email:email},"email"));
+  if(!CONFIG.PRIVY_APP_ID){
+    authNotReady("Create account","Email codes are not connected yet — sign-in backend is being set up.");
+    return;
+  }
+  try{ await privyEmailFlow(email,{name:name,username:uname}); }
+  catch(e){ toast("Could not send the email code. Check your connection and try again."); }
 }
-function googleSignIn(){
-  finishSignIn({name:"Favour",username:"favour",email:""},"google");
+async function googleSignIn(){
+  if(!CONFIG.PRIVY_APP_ID){
+    authNotReady("Google sign-in","Google sign-in is not connected yet. Continue with email instead.");
+    return;
+  }
+  try{
+    const client=await loadPrivy();
+    const oauth=client&&client.auth&&client.auth.oauth;
+    if(!oauth) throw new Error("Privy Google sign-in is not available");
+    if(typeof oauth.getURL==="function"){
+      const r=await oauth.getURL({provider:"google",redirectTo:location.href});
+      const url=(r&&(r.url||r))||"";
+      if(url){ location.href=url; return; }
+    }
+    if(typeof oauth.login==="function"){ await oauth.login({provider:"google"}); return; }
+    throw new Error("Privy Google sign-in is not available");
+  }catch(e){ toast("Google sign-in could not start. Continue with email instead."); }
+}
+async function initPrivySession(){
+  if(!CONFIG.PRIVY_APP_ID||user) return;
+  try{
+    const client=await loadPrivy();
+    let result=null;
+    if(client&&client.user&&typeof client.user.get==="function") result=await client.user.get();
+    else if(client&&typeof client.getUser==="function") result=await client.getUser();
+    const u=result&&(result.user||result);
+    if(u&&(u.id||u.email)){
+      const email=(u.email&&u.email.address)||u.email||"";
+      const addr=await privyEmbeddedAddress(client,result);
+      if(!addr) return;
+      finishSignIn({name:u.name||(email?email.split("@")[0]:"Favour"),
+        username:email?email.split("@")[0].toLowerCase():"favour",email:email,
+        walletAddress:addr},"google");
+    }
+  }catch(e){ /* no Privy session yet */ }
+}
+function isMobileDevice(){
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent||"")||window.innerWidth<=900;
 }
 async function connectWallet(){
-  const provider = window.solana;
-  if(provider && provider.isPhantom){
+  const provider = window.solana || (window.phantom&&window.phantom.solana) || window.solflare;
+  if(provider && typeof provider.connect==="function"){
     try{
       const resp = await provider.connect();
-      const addr = resp.publicKey.toString();
+      const addr = (resp&&resp.publicKey&&resp.publicKey.toString()) ||
+                   (provider.publicKey&&provider.publicKey.toString()) || "";
+      if(!addr) throw new Error("no address");
       wallet={address:addr,kind:"connected"};
       finishSignIn({name:"Favour",username:"favour",email:""},"connected");
       return;
     }catch(e){ toast("Wallet connection was cancelled."); return; }
   }
-  toast("No Solana wallet found in this browser. Sign in with email instead.");
+  if(isMobileDevice()){
+    const phantomLink="https://phantom.app/ul/browse/"+encodeURIComponent(location.href);
+    openModal(modalHead("Connect wallet","")
+      +'<div class="guardbox">Connect wallet works in a wallet browser. On this phone, continue with email or import your wallet.</div>'
+      +'<button class="btn primary block" onclick="closeModal();setAuth(\'login\');setTimeout(()=>{const f=$(\'liEmail\');if(f)f.focus();},60)">Continue with email</button>'
+      +'<button class="btn dark block" onclick="closeModal();importWallet()">Import wallet</button>'
+      +'<a class="btn ghost block" style="display:block;text-align:center;text-decoration:none" href="'+phantomLink+'">Open in Phantom</a>');
+    return;
+  }
+  toast("No Solana wallet found in this browser. Install Phantom or Solflare, or continue with email.");
 }
 function importWallet(){
-  openModal('<div class="modalhead"><div><h2>Import wallet</h2><p>Bring your existing Solana wallet into Tokay Agent.</p></div><button class="closebtn" onclick="closeModal()">×</button></div>'
-    +'<label>Wallet address</label><input class="field" id="impAddr" placeholder="Paste your Solana wallet address">'
-    +'<div class="warnbox">Never share your seed phrase with anyone. Tokay Agent will never ask for it in chat.</div>'
+  openModal(modalHead("Import wallet","Bring your existing Solana wallet into Tokay Agent.")
+    +'<label>Wallet private key</label>'
+    +'<input class="field" id="impKey" type="password" placeholder="Paste your private key (base58 or JSON array)" autocomplete="off" autocapitalize="off" spellcheck="false">'
+    +'<div class="warnbox">Your key stays on this device. It is never saved to a database and never sent anywhere. Tokay Agent will never ask for it in chat. Never share your key or seed phrase with anyone.</div>'
     +'<button class="btn primary block" onclick="doImport()">Import wallet</button>');
+  const f=$("impKey"); if(f) f.focus();
+}
+function parseSecretKey(raw){
+  const text=String(raw||"").trim();
+  if(!text) throw new Error("empty");
+  let bytes;
+  if(text.startsWith("[")){
+    const arr=JSON.parse(text);
+    if(!Array.isArray(arr)||arr.some(v=>!Number.isInteger(v)||v<0||v>255)) throw new Error("bad array");
+    bytes=new Uint8Array(arr);
+  }else{
+    bytes=base58Decode(text);
+  }
+  if(bytes.length!==64) throw new Error("need 64 bytes");
+  return bytes;
 }
 function doImport(){
-  const addr=(($("impAddr")||{}).value||"").trim();
-  if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr)){ toast("That does not look like a Solana address."); return; }
-  wallet={address:addr,kind:"imported"}; closeModal();
+  const field=$("impKey");
+  const raw=field?field.value:"";
+  if(field) field.value=""; // clear the key from the screen immediately
+  let secret;
+  try{ secret=parseSecretKey(raw); }
+  catch(e){ toast("That private key does not look right. Paste the full 64-byte key (base58 or JSON array)."); return; }
+  const address=base58(secret.slice(32,64));
+  importedSecretKey=secret; // memory only — never stored, never sent
+  wallet={address:address,kind:"imported"}; closeModal();
   if(!user || !user.email){
     finishSignIn({name:"Favour",username:"favour",email:""},"imported");
     setTimeout(()=>{ toast("Link your email in Settings to secure your account."); goPage("settings"); },600);
   } else finishSignIn(user,"imported");
 }
-function logOut(){ user=null; saveAll(); authMode="login"; renderAuth(); toast("Logged out. Your wallet stays safe."); }
+function logOut(){ user=null; importedSecretKey=null; saveAll(); authMode="login"; renderAuth(); toast("Logged out. Your wallet stays safe."); }
 
 /* ---------- Shell ---------- */
 const NAV=[["home","Home"],["chat","Chat"],["bots","Bots"],["wallet","Wallet"],["markets","Markets"],["settings","Settings"]];
@@ -619,6 +840,7 @@ function renderApp(){
     +'<main class="main" id="main"></main></div>'
     +'<nav class="bottomnav">'+[["home","Home"],["chat","Chat"],["bots","Bots"],["wallet","Wallet"],["settings","Me"]].map(n=>'<button data-nav="'+n[0]+'" onclick="goPage(\''+n[0]+'\')">'+I[n[0]]+n[1]+'</button>').join("")+'</nav>';
   goPage(currentPage||"home");
+  refreshWalletBalances();
 }
 function goPage(page){
   currentPage=page;
@@ -659,7 +881,7 @@ function viewHome(){
     +'<div style="margin-left:auto;display:flex;gap:9px"><button class="iconbtn" onclick="toast(\'3 alerts: SOL price, copy update, payment received.\')" aria-label="Notifications">'+I.bell+'<span class="badge-dot">3</span></button>'
     +'<button class="iconbtn" onclick="goPage(\'settings\')" aria-label="Settings">'+I.settings+'</button></div></div>'
     +'<button class="askpill" onclick="goPage(\'chat\')"><span class="ic">'+I.search+'</span><span>Ask anything… chart, trade, send</span><span class="ailabel">AI</span></button>'
-    +'<div class="balancecard rise"><div><small>Available wallet</small><div class="amt" data-balance>'+fmtUsd(balance)+'</div><p>SOL · USDC · '+esc(shortAddr(wallet.address))+'</p></div>'
+    +'<div class="balancecard rise"><div><small>Available wallet</small><div class="amt" data-balance>'+fmtUsd(balance)+'</div><p>'+(balance>0?"SOL · USDC · "+esc(shortAddr(wallet.address)):"No funds yet. Add funds to get started.")+'</p></div>'
     +'<button class="addfunds" onclick="openAddFunds()"><span class="addcircle">+</span><span>Add funds</span></button></div>'
     +'<div class="homegrid"><div class="darkchart rise1"><small>SOL / USD · LIVE CHART</small>'
     +'<div class="price" data-price="SOL">'+fmtPrice(sol.price)+' <span class="up">'+pct(sol.change)+'</span></div>'
@@ -775,9 +997,12 @@ async function agentReply(raw){
     return;
   }
   if(/(my wallet|balance|portfolio|holdings)/.test(low)){
+    await refreshWalletBalances();
     const rows=Object.entries(holdings).map(([sym,amt])=>{ const t=tokenBy(sym);
       return "• <b>"+sym+"</b> "+Number(amt).toLocaleString(undefined,{maximumFractionDigits:4})+" ≈ "+fmtUsd(amt*t.price); }).join("<br>");
-    addAgent("Your wallet <b>"+esc(shortAddr(wallet.address))+"</b> holds <b>"+fmtUsd(balance)+"</b>:<br>"+rows+"<br>Risk guard: max "+settings.maxLev+"x, risk "+settings.riskPct+"% per trade, daily cap "+fmtUsd(settings.dailyCap)+".");
+    addAgent(balance>0
+      ? "Your wallet <b>"+esc(shortAddr(wallet.address))+"</b> holds <b>"+fmtUsd(balance)+"</b>:<br>"+rows+"<br>Risk guard: max "+settings.maxLev+"x, risk "+settings.riskPct+"% per trade, daily cap "+fmtUsd(settings.dailyCap)+"."
+      : "Your wallet <b>"+esc(shortAddr(wallet.address))+"</b> is empty — <b>$0.00</b>. No funds yet. Add funds to get started, then I can size trades from your real balance.");
     addCard('<div class="plancard"><h4>Wallet</h4><p>'+esc(wallet.address)+'</p><div class="btnrow"><button class="btn" onclick="goPage(\'wallet\')">Open wallet</button><button class="btn ghost" onclick="openAddFunds()">Add funds</button></div></div>');
     return;
   }
@@ -789,7 +1014,12 @@ async function agentReply(raw){
   }
   const side=/\bshort\b/.test(low)?"short":(/\blong\b/.test(low)?"long":null);
   if(side || /(trade|position|leverage|tp|sl)\b/.test(low) && /(risk|%|x\b)/.test(low)){
-    await refreshMarkets();
+    await refreshMarkets(); await refreshWalletBalances();
+    if(!(balance>0)){
+      addAgent("Your balance is <b>$0.00</b>, so I cannot size that trade yet. Add funds first — then I will build the plan from your real balance and risk rules.");
+      addCard('<div class="plancard"><h4>No funds yet</h4><p>Add SOL or USDC to your wallet to start trading.</p><div class="btnrow"><button class="btn" onclick="openAddFunds()">Add funds</button><button class="btn ghost" onclick="goPage(\'wallet\')">Open wallet</button></div></div>');
+      return;
+    }
     const riskPct=Math.min(numAfter(low,["risk"])||settings.riskPct,10);
     const levRaw=(low.match(/([0-9.]+)\s*x\b/)||[])[1];
     const lev=Math.min(parseFloat(levRaw)||settings.maxLev,settings.maxLev);
@@ -853,6 +1083,7 @@ function planCardHtml(plan){
 }
 function confirmPlan(id){
   const plan=(window._plans||{})[id]; if(!plan) return;
+  if(!(balance>0)){ toast("No funds yet. Add funds to get started."); return; }
   if(settings.confirmTrade && !confirm("Confirm "+plan.side+" "+plan.token+" "+plan.lev+"x, risk "+fmtUsd(plan.riskAmount)+"? You sign in your own wallet.")) return;
   activity.unshift({kind:"trade",title:(plan.side==="long"?"Long ":"Short ")+plan.token+" "+plan.lev+"x",sub:"Just now · TP "+fmtPrice(plan.tpPrice)+" · SL "+fmtPrice(plan.slPrice),amt:fmtUsd(plan.notional),cls:""});
   saveAll();
@@ -1025,14 +1256,19 @@ function kv(k,v){ return '<div class="kv"><span>'+k+'</span><b>'+v+'</b></div>';
 <script>
 /* ---------- Wallet ---------- */
 function viewWallet(){
-  const assets=Object.entries(holdings).map(([sym,amt])=>{ const t=tokenBy(sym);
+  const knownAssets=Object.entries(holdings).map(([sym,amt])=>{ const t=tokenBy(sym);
     return '<div class="assetrow">'+tokenLogo(t)+'<div><b>'+t.name+'</b><span>'+Number(amt).toLocaleString(undefined,{maximumFractionDigits:4})+' '+sym+' · '+fmtPrice(t.price)+'</span></div>'
       +'<div class="val"><b>'+fmtUsd(amt*t.price)+'</b><br><span class="'+pctClass(t.change)+'">'+pct(t.change)+'</span></div></div>'; }).join("");
-  const acts=activity.map(a=>'<div class="actrow"><div class="aic">'+(a.kind==="receive"?I.receive:a.kind==="swap"?I.swap:a.kind==="trade"?I.markets:I.send)+'</div>'
-    +'<div><b>'+esc(a.title)+'</b><span>'+esc(a.sub)+'</span></div><div class="val"><b class="'+a.cls+'">'+esc(a.amt)+'</b></div></div>').join("");
+  const unknownAssets=unknownHoldings.map(u=>
+    '<div class="assetrow"><div class="tlogo" style="background:#5A6B60">?</div><div><b>'+esc(shortAddr(u.mint))+'</b><span>'+Number(u.amount).toLocaleString(undefined,{maximumFractionDigits:4})+' tokens · '+esc(u.mint)+'</span></div>'
+    +'<div class="val"><b>—</b></div></div>').join("");
+  const assets=(knownAssets+unknownAssets)||'<div class="hint" style="padding:14px 0;font-size:15px">No funds yet. Add funds to get started.</div>';
+  const acts=activity.length?activity.map(a=>'<div class="actrow"><div class="aic">'+(a.kind==="receive"?I.receive:a.kind==="swap"?I.swap:a.kind==="trade"?I.markets:I.send)+'</div>'
+    +'<div><b>'+esc(a.title)+'</b><span>'+esc(a.sub)+'</span></div><div class="val"><b class="'+a.cls+'">'+esc(a.amt)+'</b></div></div>').join("")
+    :'<div class="hint" style="padding:10px 0">No activity yet. Your sends, swaps and payments will show here.</div>';
   return '<div class="toprow"><div><h1>Wallet</h1><div class="topsub">Solana mainnet · '+esc(displayName())+'’s wallet</div></div>'
     +'<span class="verified" style="margin-left:auto;padding:10px 15px;font-size:13px">● Wallet connected</span></div>'
-    +'<div class="balancecard" style="margin-top:16px"><div><small>Available balance</small><div class="amt" data-balance>'+fmtUsd(balance)+'</div><p>SOL · USDC · BONK · JUP</p></div>'
+    +'<div class="balancecard" style="margin-top:16px"><div><small>Available balance</small><div class="amt" data-balance>'+fmtUsd(balance)+'</div><p>'+(balance>0?"Solana mainnet · live CoinGecko prices":"No funds yet. Add funds to get started.")+'</p></div>'
     +'<button class="addfunds" onclick="openAddFunds()"><span class="addcircle">+</span><span>Add funds</span></button></div>'
     +'<div class="actions4">'
     +'<button class="qaction" onclick="openSend()"><span class="qcircle">'+I.send+'</span>Send</button>'
@@ -1339,11 +1575,17 @@ function currentPlan(){
 }
 function tradePreview(){
   const el=$("tradePreview"); if(!el) return;
+  if(!(balance>0)){
+    el.innerHTML='<div class="guardbox"><b>No funds yet.</b> Your balance is $0.00. Add funds first, then Tokay sizes the trade from your real balance.</div>'
+      +'<button class="btn primary block" onclick="closeModal();openAddFunds()">Add funds</button>';
+    return;
+  }
   const plan=currentPlan();
   el.innerHTML='<div class="tpbar"></div><div class="marks"><span class="sl">SL '+fmtPrice(plan.slPrice)+'</span><span>Entry '+fmtPrice(plan.entry)+'</span><span class="tp">TP '+fmtPrice(plan.tpPrice)+'</span></div>'
     +'<div class="guardbox"><b>Risk guard ✓</b> This trade risks '+fmtUsd(plan.riskAmount)+' ('+plan.riskPct+'% of balance), margin '+fmtUsd(plan.margin)+', and stays inside your daily loss cap of '+fmtUsd(settings.dailyCap)+'. You sign in your own wallet.</div>';
 }
 function confirmTradePopup(){
+  if(!(balance>0)){ toast("No funds yet. Add funds to get started."); return; }
   const plan=currentPlan();
   const publish=$("publishSwitch")&&$("publishSwitch").classList.contains("on");
   if(settings.confirmTrade && !confirm("Confirm "+plan.side+" "+plan.token+" "+plan.lev+"x, risk "+fmtUsd(plan.riskAmount)+"?")) return;
@@ -1476,7 +1718,9 @@ function exportWallet(){
 /* ---------- Boot ---------- */
 if(user && wallet) renderApp(); else renderAuth();
 refreshMarkets();
+initPrivySession();
 setInterval(refreshMarkets,60000);
+setInterval(()=>{ if(user&&wallet) refreshWalletBalances(); },60000);
 </script>
 </body>
 </html>
